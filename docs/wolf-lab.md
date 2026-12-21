@@ -1,7 +1,8 @@
 # One GBA launch on a disposable Wolf host
 
-**Status on 2026-12-21.** Source review and a configuration fragment only.
-There is no working claim socket or live result here. Keep the public launch
+**Status on 2026-12-21.** The claim socket and bootstrap run in local tests
+with a fake host verifier. There is no live Wolf result or trusted host
+verifier yet. Keep the public launch
 route offline. Never run this on guest 108. Use a separate lab machine or VM
 with its own Docker daemon, GPU access, network, Wolf identity and state.
 Use a test Moonlight identity. Leave the existing pairing and Retro games alone.
@@ -90,7 +91,25 @@ image revision before testing. These paths refer to
 This tests the emulator path only. The runner's file lock covers cooperating
 writers in the private home. Retro games does not participate.
 
-## Single use claim to implement
+## Single use claim
+
+[internal/trial](../internal/trial) provides the transport. Run
+`go test -race ./internal/trial` for the local socket tests. The client
+sends no data. Its only valid reply is one catalog path under `roms/gba`
+followed by a newline and EOF. Both sides check the path and file. The
+bootstrap has a 30 second timeout for the claim only. Its existing signal
+handler and profile lock cover play.
+
+For a claim trial install [run-claim](../lab/run-claim) in place of
+`run-gba` under the same name. Keep the compositor command unchanged.
+Add this entry to the runner mounts in the lab fragment.
+
+```toml
+  "/run/iglo-lab/<run>/claim:/run/iglo-claim:ro",
+```
+
+The host still needs a supervisor for the steps below. Do not use a
+test verifier on the lab host.
 
 The isolation boundary for this proof is one trusted client, one app, one
 launch attempt and one Wolf process lifetime. Use a controlled client with
@@ -99,14 +118,15 @@ cannot defend against concurrent launches by that same client.
 
 1. With the lab Wolf stopped and no remaining runners, lock the private
    profile outside its writable tree. Preflight the game and core. Prepare
-   one reservation in the host harness. Start a Unix listener at
-   `claim/launch.sock` inside the new runtime directory before starting
-   Wolf. Add the bind `/run/iglo-lab/<run>/claim:/run/iglo-claim:ro`
-   for the future claim bootstrap. Allow only the mapped bootstrap user to connect. Keep the parent
-   host owned. A read only bind prevents replacement from the container
+   one reservation in the host harness. Call `trial.Listen(runDir, uid)` before starting
+   Wolf. It creates the claim directory and a 0600 socket for the mapped
+   host UID of the bootstrap. Keep the parent host owned and private. A read only bind prevents replacement from the container
    but still permits socket connections. Verify this in the lab.
 2. Associate the listener with the exact reservation, paired client, app
-   and profile on the host. Start the fresh Wolf instance and issue one
+   and profile on the host. Call `Serve` with the reservation deadline,
+   host library root, peer verifier and atomic consume callback. Cancel
+   its context on abort. The first connection closes further admission.
+   Start the fresh Wolf instance and issue one
    authenticated Moonlight launch before expiry. Discard the whole trial
    on timeout. Never rearm the same directory. Restrict the listener to
    the bootstrap. Verify peer credentials and membership in the expected

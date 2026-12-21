@@ -32,7 +32,8 @@ type Config struct {
 // caller that resolved the game ID may supply it.
 type GBA string
 
-func (rom GBA) valid(library string) bool {
+// Valid checks the catalog path and its regular file under a stable library.
+func (rom GBA) Valid(library string) bool {
 	const prefix = "roms/gba/"
 	name, ok := strings.CutPrefix(string(rom), prefix)
 	if !ok || len(name) > 255 || strings.HasPrefix(name, ".") ||
@@ -78,7 +79,7 @@ func (c Config) Run(ctx context.Context, rom GBA) error {
 	if !regular(cfg) || !regular(c.RetroArch) {
 		return ErrHost
 	}
-	if !rom.valid(c.Library) {
+	if !rom.Valid(c.Library) {
 		return ErrMissing
 	}
 
