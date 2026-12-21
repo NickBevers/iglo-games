@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -96,19 +95,13 @@ func (s *Service) cover(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "cover_missing")
 		return
 	}
-	info, err := c.root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 10<<20 {
+	data, mime := c.coverData(r.Context(), name)
+	if data == nil {
 		fail(w, 404, "cover_missing")
 		return
 	}
-	f, err := c.root.Open(name)
-	if err != nil {
-		fail(w, 404, "cover_missing")
-		return
-	}
-	defer f.Close()
-	w.Header().Set("Content-Type", mimeTypes[strings.ToLower(path.Ext(name))])
-	io.CopyN(w, f, info.Size())
+	w.Header().Set("Content-Type", mime)
+	w.Write(data)
 }
 
 var requestID = regexp.MustCompile("^[a-zA-Z0-9._~-]{1,128}$")

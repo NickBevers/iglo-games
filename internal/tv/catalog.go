@@ -38,7 +38,10 @@ func opaque(s string) string {
 }
 
 var formats = []string{".png", ".jpg", ".jpeg", ".webp"}
-var mimeTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+func coverKey(stem string) string {
+	return strings.ToLower(strings.Join(strings.Fields(stem), " "))
+}
 
 // Scan follows Iglo OS internal/agent/gaming.go at 08fe426f, checked 2026-12-21.
 // Keep the read only root open for as long as the snapshot is served.
@@ -59,11 +62,28 @@ func Scan(root *os.Root) (*Catalog, error) {
 			return nil, err
 		}
 		files := map[string]string{}
+		unique := map[string]string{}
 		for _, e := range images {
-			if e.Type().IsRegular() {
-				ext := path.Ext(e.Name())
-				files[strings.TrimSuffix(e.Name(), ext)+strings.ToLower(ext)] = art + "/" + e.Name()
+			ext := path.Ext(e.Name())
+			if !e.Type().IsRegular() || !slices.Contains(formats, strings.ToLower(ext)) {
+				continue
 			}
+			stem := strings.TrimSuffix(e.Name(), ext)
+			files[stem+strings.ToLower(ext)] = art + "/" + e.Name()
+			key := coverKey(stem)
+			if prev, ok := unique[key]; ok && prev != stem {
+				unique[key] = ""
+			} else {
+				unique[key] = stem
+			}
+		}
+		find := func(stem string) string {
+			for _, ext := range formats {
+				if f := files[stem+ext]; f != "" {
+					return f
+				}
+			}
+			return ""
 		}
 		for _, e := range entries {
 			name := e.Name()
@@ -86,13 +106,11 @@ func Scan(root *os.Root) (*Catalog, error) {
 			if e.Type().IsRegular() {
 				g.rom = dir + "/" + name
 			}
-			for _, ext := range formats {
-				if f := files[stem+ext]; f != "" {
-					g.cover = f
-					g.HasCover = true
-					break
-				}
+			g.cover = find(stem)
+			if fallback := unique[coverKey(stem)]; g.cover == "" && fallback != "" {
+				g.cover = find(fallback)
 			}
+			g.HasCover = g.cover != ""
 			c.games = append(c.games, g)
 			c.byID[g.ID] = g
 			s.Count++
