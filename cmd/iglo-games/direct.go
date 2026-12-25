@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -129,5 +130,6 @@ func (o launchOptions) serve(server *http.Server, cert, key string) error {
 		return err
 	}
 	defer listener.Close()
+	log.Printf("direct catalog admitted peers: %d", len(peers))
 	return server.ServeTLS(peerListener{listener, peers}, cert, key)
 }

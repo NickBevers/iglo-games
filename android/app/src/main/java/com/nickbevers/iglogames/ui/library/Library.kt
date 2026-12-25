@@ -80,7 +80,8 @@ internal fun Library(model: GamesModel) {
                 }
             }
             items(model.games, key = { it.id }) { game ->
-                CoverTile(model.client, game, enabled) {
+                val consoleLabel = model.consoles.firstOrNull { it.id == game.systemId }?.label ?: game.systemId
+                CoverTile(model.client, game, consoleLabel, enabled) {
                     if (session == null) model.play(game)
                     else grid.requestScrollToItem(0)
                 }

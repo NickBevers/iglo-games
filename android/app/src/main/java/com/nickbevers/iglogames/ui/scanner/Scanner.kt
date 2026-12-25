@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import java.util.concurrent.Executors
@@ -51,7 +50,7 @@ internal fun Scanner(onScan: (String) -> Unit, onFailure: () -> Unit, cancel: ()
                             onScan(result.text)
                         }
                     }
-                } catch (_: ReaderException) {
+                } catch (_: Exception) {
                     // Try the next frame.
                 } finally {
                     frame.close()

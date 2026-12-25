@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -21,11 +22,12 @@ import org.json.JSONObject
 @Composable
 internal fun SetupScreen(model: GamesModel) {
     var scanning by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf("") }
+    var pin by rememberSaveable { mutableStateOf("") }
+    // Compose runtime 1.11.4, checked 2026-12-25. Use remember to keep the token out of the saved state Bundle.
     var token by remember { mutableStateOf("") }
-    var uuid by remember { mutableStateOf("") }
-    var appId by remember { mutableStateOf("") }
+    var uuid by rememberSaveable { mutableStateOf("") }
+    var appId by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         scanning = it
