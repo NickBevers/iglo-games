@@ -41,6 +41,20 @@ func TestDeviceConfig(t *testing.T) {
 	}
 }
 
+// Context.Done checked in Go 1.27.1 on 2026-12-25.
+type drainContext struct {
+	context.Context
+	waiting chan struct{}
+}
+
+func (c drainContext) Done() <-chan struct{} {
+	select {
+	case c.waiting <- struct{}{}:
+	default:
+	}
+	return c.Context.Done()
+}
+
 func TestSharedProfile(t *testing.T) {
 	ctx := t.Context()
 	done := make(chan struct{})
@@ -48,7 +62,11 @@ func TestSharedProfile(t *testing.T) {
 	s := &Supervisor{ctx: ctx, device: "tv", historyDir: replayDir(t), used: map[string]bool{},
 		selectGame: func(string) (runner.Game, error) { return "roms/gb/game.gb", nil },
 		members: map[string]provisioner{"phone": func(context.Context, runner.Game) (generation, error) {
-			return generation{lease, func(context.Context) error {
+			current := lease
+			if current.cancelled.Load() {
+				current = new(fakeLease)
+			}
+			return generation{current, func(context.Context) error {
 				select {
 				case <-done:
 				case <-ctx.Done():
@@ -73,12 +91,39 @@ func TestSharedProfile(t *testing.T) {
 	if !lease.cancelled.Load() {
 		t.Fatal("phone could not cancel")
 	}
+	s.mu.Lock()
+	drainingPhone := s.active != nil && s.active.draining
+	s.mu.Unlock()
+	if !drainingPhone {
+		t.Fatal("phone did not start draining")
+	}
 	draining, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if _, err := s.Prepare(draining, "tv", "next", "game"); err != runner.ErrBusy {
 		t.Fatal("TV did not get busy while phone drained")
 	}
+	short, stop := context.WithTimeout(ctx, 25*time.Millisecond)
+	defer stop()
+	if _, err := s.Prepare(short, "phone", "short", "game"); err != runner.ErrHost || short.Err() != context.DeadlineExceeded {
+		t.Fatalf("phone did not wait for the deadline: %v", err)
+	}
+	retry := drainContext{draining, make(chan struct{}, 1)}
+	result := make(chan error, 1)
+	go func() {
+		_, err := s.Prepare(retry, "phone", "next", "game")
+		result <- err
+	}()
+	select {
+	case <-retry.waiting:
+	case err := <-result:
+		t.Fatalf("phone returned before release: %v", err)
+	case <-draining.Done():
+		t.Fatal("phone did not wait for release")
+	}
 	close(done)
+	if err := <-result; err != nil {
+		t.Fatalf("phone could not launch after release: %v", err)
+	}
 	if err := s.Wait(); err != nil {
 		t.Fatal(err)
 	}

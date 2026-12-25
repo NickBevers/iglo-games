@@ -6,6 +6,7 @@ import com.nickbevers.iglogames.api.Game
 import com.nickbevers.iglogames.api.GamesClient
 import com.nickbevers.iglogames.api.GamesException
 import com.nickbevers.iglogames.api.Launch
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.security.SecureRandom
@@ -31,55 +32,81 @@ class LaunchRepository internal constructor(
     private val client: GamesClient,
     private val store: LaunchStore,
     private val send: (String, String) -> Launch = client::launch,
+    private val wallTime: () -> Long = System::currentTimeMillis,
     private val now: () -> Long = System::nanoTime,
 ) {
     constructor(context: Context, client: GamesClient) : this(
         client, Preferences(context.getSharedPreferences("launch", Context.MODE_PRIVATE)),
     )
 
-    private fun record() = store.read()?.let { JSONObject(it) }
+    private data class Pending(val gameId: String, val requestId: String, val time: Long)
 
-    fun active(): ActiveLaunch? = record()?.toActive()
+    // JSONObject checked in Android 36.1 on 2026-12-25.
+    private fun <T> record(parse: JSONObject.() -> T): T? = try {
+        store.read()?.let { JSONObject(it).parse() }
+    } catch (_: JSONException) {
+        store.write(null)
+        null
+    }
 
-    private fun JSONObject.toActive(): ActiveLaunch? {
-        if (has("requestId")) return null
-        return ActiveLaunch(
-            getString("id"), getString("gameId"), getString("title"),
-            getLong("time"), getString("app"),
-        )
+    fun active(): ActiveLaunch? = synchronized(lock) {
+        record {
+            if (has("requestId")) null else ActiveLaunch(
+                getString("id"), getString("gameId"), getString("title"),
+                getLong("time"), getString("app"),
+            )
+        }
     }
 
     fun launch(game: Game): ActiveLaunch = synchronized(lock) {
-        val pending = record()
-        pending?.toActive()?.let { return it }
-        val requestId = if (pending != null && pending.getString("gameId") == game.id) {
-            pending.getString("requestId")
-        } else {
-            val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            val id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-            store.write(JSONObject().put("gameId", game.id).put("requestId", id).toString())
-            id
+        active()?.let { return it }
+        val pending = record { Pending(getString("gameId"), getString("requestId"), getLong("time")) }
+        val requestId = when {
+            pending == null -> newRequest(game.id)
+            wallTime() - pending.time > 30_000L -> newRequest(game.id)
+            pending.gameId == game.id -> pending.requestId
+            else -> {
+                val previous = try {
+                    postLaunch(pending.gameId, pending.requestId)
+                } catch (e: GamesException) {
+                    if (e.code.wire == null) throw e
+                    null
+                }
+                if (previous != null) client.release(previous.id)
+                newRequest(game.id)
+            }
         }
-        val start = now()
-        fun post() = try {
-            send(game.id, requestId)
-        } catch (e: GamesException) {
-            // A malformed reply can hide a successful launch. Keep its ID for replay.
-            if (e.code.wire != null) store.write(null)
-            throw e
-        }
-        val reply = try {
-            post()
-        } catch (e: IOException) {
-            if (e is GamesException || e is SSLException || now() - start >= 15_000_000_000L) throw e
-            post()
-        }
-        val time = System.currentTimeMillis()
+        val reply = postLaunch(game.id, requestId)
+        val time = wallTime()
         store.write(
             JSONObject().put("id", reply.id).put("app", reply.app).put("gameId", game.id)
                 .put("title", game.title).put("time", time).toString(),
         )
         ActiveLaunch(reply.id, game.id, game.title, time, reply.app)
+    }
+
+    private fun newRequest(gameId: String): String {
+        val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        store.write(JSONObject().put("gameId", gameId).put("requestId", id).put("time", wallTime()).toString())
+        return id
+    }
+
+    private fun postLaunch(gameId: String, requestId: String): Launch {
+        val start = now()
+        fun post() = try {
+            send(gameId, requestId)
+        } catch (e: GamesException) {
+            // A malformed reply can hide a successful launch. Keep its ID for replay.
+            if (e.code.wire != null) store.write(null)
+            throw e
+        }
+        return try {
+            post()
+        } catch (e: IOException) {
+            if (e is GamesException || e is SSLException || now() - start >= 15_000_000_000L) throw e
+            post()
+        }
     }
 
     fun release() = synchronized(lock) {

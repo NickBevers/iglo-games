@@ -11,8 +11,13 @@ class LoggingTest {
         assertTrue(sources.isNotEmpty())
         val call = Regex("""\b(?:Log\s*\.\s*\w+|println|printStackTrace|System\s*\.\s*(?:out|err)\s*\.\s*\w+)\s*\(""")
         val sensitive = Regex("token|authorization|bearer", RegexOption.IGNORE_CASE)
+        val header = Regex("""\bauthorizationHeader\s*\(\s*\)""")
+        val declaration = Regex("""\bfun\s+authorizationHeader\s*\(\s*\)""")
         for (file in sources) {
             val source = file.readText()
+            if (file.name != "GamesClient.kt") {
+                assertFalse(file.path, header.containsMatchIn(source.replace(declaration, "")))
+            }
             for (match in call.findAll(source)) {
                 val start = source.lastIndexOf('\n', match.range.first) + 1
                 var end = match.range.last + 1
