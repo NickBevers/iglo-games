@@ -1,0 +1,21 @@
+[Unit]
+Description=Iglo private game supervisor
+Requires=docker.service
+BindsTo=nftables.service
+After=docker.service nftables.service
+RequiresMountsFor=/data/games
+
+[Service]
+Type=exec
+Environment=HOME=/root
+UMask=0077
+RuntimeDirectory=iglo-direct
+RuntimeDirectoryMode=0711
+ExecStart=/opt/iglo-direct/iglo-games-supervise -config /var/lib/iglo-direct/config.json -direct-broker-socket /run/iglo-direct/broker.sock -catalog-uid 999
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

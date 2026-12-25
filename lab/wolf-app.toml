@@ -1,0 +1,28 @@
+# Wolf facb8e0, reviewed 2026-12-21. Lab fragment only.
+# Replace the Moonlight profile in a disposable config. Fill every marker.
+[[profiles]]
+id = "moonlight-profile-id"
+
+[[profiles.apps]]
+title = "Iglo game session"
+start_virtual_compositor = true
+start_audio_server = true
+
+[profiles.apps.runner]
+type = "docker"
+name = "iglo_gba_<run>"
+image = "<repository>@sha256:<digest>"
+mounts = [
+  "/run/iglo-lab/<run>/startup-app.sh:/opt/gow/startup-app.sh:ro",
+  "/run/iglo-lab/<run>/run-gba:/opt/iglo/run-gba:ro",
+  "/run/iglo-lab/<run>/iglo-games-gba:/opt/iglo/iglo-games-gba:ro",
+  "/srv/iglo-lab/roms:/library/roms:ro",
+]
+env = []
+devices = []
+ports = []
+base_create_json = '''
+{
+  "HostConfig": {"NetworkMode": "none"}
+}
+'''

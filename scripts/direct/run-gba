@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+umask 077
+test "$(id -u)" = 1000
+test -n "$DISPLAY"
+export QT_QPA_PLATFORM=xcb
+for attempt in $(seq 1 25); do
+  for node in /dev/input/event*; do
+    if test -c "$node" && grep -qs 'Wolf X-Box One (virtual) pad' "/sys/class/input/${node##*/}/device/name"; then
+      break 2
+    fi
+  done
+  sleep .05
+done
+/opt/iglo/iglo-games-gba -retroarch /usr/games/retroarch -cores /opt/iglo/cores -dolphin /Applications/dolphin-emu.AppImage -profile /home/retro -library /library -claim /run/iglo-claim/launch.sock || { echo 'Game stopped with an error.'; exit 0; }

@@ -1,0 +1,6 @@
+#!/bin/sh
+# For one disposable trial with host attestation.
+exec /opt/iglo/iglo-games-gba \
+  -retroarch /usr/games/retroarch \
+  -core /home/retro/.config/retroarch/cores/mgba_libretro.so \
+  -profile /home/retro -library /library -claim /run/iglo-claim/launch.sock

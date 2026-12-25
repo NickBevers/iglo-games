@@ -24,7 +24,11 @@ func fixture(t *testing.T) (*Service, *Catalog, string) {
 		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(name, []byte("fixture"), 0600); err != nil {
+		data := []byte("fixture")
+		if strings.HasPrefix(p, "covers/") {
+			data = fixturePNG(t, 2, 1)
+		}
+		if err := os.WriteFile(name, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -74,7 +78,7 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(p)
 	}
 	url := "/games/" + id + "/cover"
-	if w = call(s, "GET", url, tv1, ""); w.Body.String() != "fixture" || w.Header().Get("Content-Type") != "image/png" {
+	if w = call(s, "GET", url, tv1, ""); w.Body.String() != string(fixturePNG(t, 2, 1)) || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatal(w.Body)
 	}
 	name := filepath.Join(dir, c.byID[id].cover)

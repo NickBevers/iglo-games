@@ -1,6 +1,7 @@
 package tv
 
 import (
+	"context"
 	"crypto/rand"
 	"path"
 	"strings"
@@ -34,7 +35,7 @@ type launches struct {
 	recent map[[2]string]time.Time
 }
 
-func (l *launches) prepare(device string, r request) (launch, string) {
+func (l *launches) prepare(_ context.Context, device string, r request) (launch, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -62,12 +63,13 @@ func (l *launches) prepare(device string, r request) (launch, string) {
 	return out, ""
 }
 
-func (l *launches) cancel(device, id string) {
+func (l *launches) cancel(_ context.Context, device, id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if a := l.active; a != nil && a.device == device && a.ID == id && !a.running {
 		l.active = nil
 	}
+	return nil
 }
 
 // claim has no HTTP route. The caller must independently verify the paired

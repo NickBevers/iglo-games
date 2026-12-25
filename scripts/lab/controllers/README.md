@@ -1,0 +1,21 @@
+# Wolf controller profiles
+
+Checked on 2026-12-21 with Wolf facb8e0, RetroArch 1.22.2, Mupen64Plus
+Next 8623e490 and Dolphin 2609. These bindings assume one Wolf Xbox
+virtual pad and the tested 8BitDo Ultimate 2C client. The event codes
+in the VM were 304, 305, 307, 308, 310, 311, 314, 315, 316, 317 and 318.
+Axis codes were 0 through 5, 16 and 17.
+
+Copy the N64 remap into the isolated RetroArch home under
+`config/remaps/Mupen64Plus-Next/`. The N64 core reads RetroPad B as
+A and RetroPad Y as B. The tested pad profile maps physical A and B
+directly to RetroPad A and B. This remap sends A to B, B to Y, and
+Y to A. It leaves GB, GBC and GBA alone.
+
+Copy the two INI files into the private `.config/dolphin-emu/`
+directory. The controller and the hotkey reader both select the
+Wolf evdev pad. Plus and Minus together send Stop. For unattended
+batch exit set `ConfirmStop = False` in the Interface section of
+Dolphin.ini. For the isolated Xwayland display set
+`BackgroundInput = True` in Input and `HotkeysRequireFocus = False`
+in General. Do not apply these focus settings to a desktop session.
