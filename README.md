@@ -26,7 +26,7 @@ The test model holds one reservation for 30 seconds. A retry of an active reques
 
 The brokered catalog accepts 1 to 4 distinct tokens. Use the same device names as the supervisor. Names must match `^[a-zA-Z0-9._~-]{1,128}$`. Both devices share one profile. If another device holds it, a launch returns HTTP 409 with `{"error":"session_busy"}`.
 
-Without `/etc/iglo-direct/peers.json`, only the Pi at `192.168.0.100` reaches TLS. To replace that list, give `iglodirect` a regular file with mode 0600 at that path. Use only the `peers` field with 1 to 8 distinct IPv4 addresses. The file limit is 4 KiB.
+Without `/etc/iglo-direct/peers.json`, only the Pi at `192.168.0.100` reaches TLS. To replace that list, give `iglodirect` a regular file with mode 0600 at that path. The file replaces the default list. You must include the Pi at `192.168.0.100`. Use only the `peers` field with 1 to 8 distinct IPv4 addresses. The file limit is 4 KiB.
 
 ```json
 {"peers":["192.168.0.100","192.168.0.PHONE","192.168.0.ROUTER"]}
