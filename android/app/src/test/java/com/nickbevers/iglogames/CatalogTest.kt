@@ -2,7 +2,10 @@ package com.nickbevers.iglogames
 
 import com.nickbevers.iglogames.api.*
 import com.nickbevers.iglogames.launch.LaunchRepository
-import com.nickbevers.iglogames.launch.LaunchStore
+import com.nickbevers.iglogames.launch.Preferences
+import android.content.SharedPreferences
+import java.lang.reflect.Proxy
+import javax.net.ssl.SSLException
 import com.nickbevers.iglogames.setup.Setup
 import kotlin.concurrent.thread
 import java.io.IOException
@@ -57,7 +60,7 @@ class CatalogTest {
     private val identity = Identity()
     private val server = identity.context().serverSocketFactory.createServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val token = UUID.randomUUID().toString()
-    private val setup = JSONObject().put("v", 1).put("url", "https://localhost:${server.localPort}")
+    private val setup = JSONObject().put("v", 1).put("url", "https://127.0.0.1:${server.localPort}")
         .put("token", token).put("fingerprint", identity.pin()).put("moonlight_uuid", UUID.randomUUID().toString())
     private val client = GamesClient(Setup.parse(setup.toString()))
     private val replies = ConcurrentLinkedQueue<Pair<Int, String>>()
@@ -118,7 +121,7 @@ class CatalogTest {
 
     @Test fun cursorRestartsAndStops() {
         fun page(id: String, cursor: String) = 200 to
-            """{"games":[{"id":"$id","system_id":"gba","title":"Game","has_cover":false}],"next_cursor":"$cursor"}"""
+            """{"games":[{"id":"$id","system_id":"gba","title":"Game","has_cover":false,"future":1}],"next_cursor":"$cursor"}"""
         replies.add(page("old", "next"))
         replies.add(400 to """{"error":"invalid_cursor"}""")
         replies.add(page("new", ""))
@@ -131,21 +134,92 @@ class CatalogTest {
         assertEquals(listOf(first, first + "next", first), paths.toList())
     }
 
-    @Test fun retryAndRestoreThenReleaseOnce() {
-        val store = object : LaunchStore {
-            var data: String? = null
-            override fun read() = data
-            override fun write(value: String?) { data = value }
+    private val game = Game("one", "gba", "Game", false)
+    private val values = mutableMapOf<String, String?>()
+
+    // SharedPreferences checked in Android 36.1 and Proxy in OpenJDK 17.0.21.1 on 2026-12-25.
+    private fun store(): Preferences {
+        val type = SharedPreferences::class.java
+        val pending = mutableMapOf<String, String?>()
+        val fake = Proxy.newProxyInstance(type.classLoader, arrayOf(type, SharedPreferences.Editor::class.java)) {
+                proxy, method, args ->
+            when (method.name) {
+                "getString" -> values[args[0]] ?: args[1]
+                "edit" -> proxy
+                "putString" -> proxy.also { pending[args[0] as String] = args[1] as String? }
+                "commit" -> true.also { values.putAll(pending) }
+                else -> error(method.name)
+            }
         }
+        return Preferences(fake as SharedPreferences)
+    }
+
+    @Test fun droppedReplySurvivesRestartAfterBudgetExpires() {
+        var ticks = 0L
+        val first = LaunchRepository(client, store()) { ticks++ * 15_000_000_000L }
         replies.add(0 to "")
+        assertThrows(IOException::class.java) { first.launch(game) }
+        assertEquals(1, paths.size)
+        val restarted = LaunchRepository(client, store())
+        assertNull(restarted.active())
         replies.add(200 to """{"id":"run","app":"Game session"}""")
-        val game = Game("one", "gba", "Game", false)
-        val active = LaunchRepository(client, store).launch(game)
+        val active = restarted.launch(game)
+        assertEquals(2, bodies.size)
+        assertEquals(bodies.first(), bodies.last())
+        assertEquals(active, LaunchRepository(client, store()).active())
+    }
+
+    @Test fun busyClearsPendingWithoutRetry() {
+        replies.add(409 to """{"error":"session_busy"}""")
+        val repository = LaunchRepository(client, store())
+        assertEquals(ErrorCode.SESSION_BUSY, assertThrows(GamesException::class.java) { repository.launch(game) }.code)
+        assertEquals(1, paths.size)
+        assertNull(store().read())
+    }
+
+    @Test fun sslFailureStopsAfterOneAttempt() {
+        var attempts = 0
+        val repository = LaunchRepository(client, store(), send = { _, id ->
+            attempts++
+            assertEquals(id, JSONObject(store().read()!!).getString("requestId"))
+            throw SSLException("Handshake failed")
+        })
+        assertThrows(SSLException::class.java) { repository.launch(game) }
+        assertEquals(1, attempts)
+    }
+
+    @Test fun emptyUnauthorizedAndMissingCover() {
+        replies.add(401 to "")
+        assertEquals(ErrorCode.UNAUTHORIZED, assertThrows(GamesException::class.java) { client.games() }.code)
+        replies.add(404 to """{"error":"cover_missing"}""")
+        assertNull(client.cover(game.id))
+    }
+
+    @Test fun badAndOversizedRepliesAreUnknown() {
+        fun unknown(block: () -> Unit) {
+            assertEquals(ErrorCode.UNKNOWN, assertThrows(GamesException::class.java) { block() }.code)
+        }
+        replies.add(200 to "{")
+        unknown { client.games() }
+        replies.add(200 to """{"systems":[{}]}""")
+        unknown { client.systems() }
+        replies.add(200 to "{}")
+        unknown { client.launch(game.id, "request") }
+        replies.add(200 to """{"games":[]}""" + " ".repeat(256 * 1024))
+        unknown { client.recent() }
+        replies.add(200 to "x".repeat(2 * 1024 * 1024 + 1))
+        unknown { client.cover(game.id) }
+    }
+
+    @Test fun retryAndRestoreThenReleaseOnce() {
+        replies.add(0 to "")
+        replies.add(200 to """{"id":"run","app":"Game session","future":1}""")
+        val active = LaunchRepository(client, store()).launch(game)
         val ids = bodies.map { JSONObject(it).getString("request_id") }
         assertEquals(2, ids.size)
         assertEquals(ids.first(), ids.last())
         assertEquals(16, java.util.Base64.getUrlDecoder().decode(ids.first()).size)
-        val restored = LaunchRepository(client, store)
+        val restored = LaunchRepository(client, store())
         assertEquals(active, restored.active())
         assertEquals(active, restored.launch(game))
         replies.add(204 to "")
@@ -165,9 +239,16 @@ class CatalogTest {
         for (key in setup.keys()) {
             reject(JSONObject(setup.toString()).apply { remove(key) }.toString())
         }
-        for ((key, value) in listOf("v" to 2, "url" to "http://localhost", "fingerprint" to "a".repeat(63))) {
+        for ((key, value) in listOf(
+            "v" to 2, "v" to 0, "v" to "1", "moonlight_app_id" to "123x",
+            "url" to "http://localhost", "url" to "https://localhost/games",
+            "url" to "https://user@localhost", "url" to "https://localhost?q=1",
+            "fingerprint" to "a".repeat(63), "fingerprint" to "a".repeat(65),
+            "fingerprint" to "g".repeat(64),
+        )) {
             reject(JSONObject(setup.toString()).put(key, value).toString())
         }
+        assertEquals("a".repeat(64), Setup.parse(setup.put("fingerprint", "A".repeat(64)).toString()).fingerprint)
         reject(setup.toString().dropLast(1))
         assertFalse(Setup.parse(setup.toString()).toString().contains(token))
     }

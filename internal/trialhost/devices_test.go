@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NickBevers/iglo-games/internal/history"
 	"github.com/NickBevers/iglo-games/internal/runner"
@@ -71,6 +72,11 @@ func TestSharedProfile(t *testing.T) {
 	s.Cancel("phone", id)
 	if !lease.cancelled.Load() {
 		t.Fatal("phone could not cancel")
+	}
+	draining, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := s.Prepare(draining, "tv", "next", "game"); err != runner.ErrBusy {
+		t.Fatal("TV did not get busy while phone drained")
 	}
 	close(done)
 	if err := s.Wait(); err != nil {

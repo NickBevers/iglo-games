@@ -4,7 +4,6 @@ Use JDK 17, Android SDK 36 and build tools 36.0.0. Set JAVA_HOME and ANDROID_HOM
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
-./check-logs.sh
 ```
 
 Unit tests use a loopback HTTPS server. The test worker creates keys in memory.
