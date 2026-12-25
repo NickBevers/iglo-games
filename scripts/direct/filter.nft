@@ -1,8 +1,12 @@
 table inet iglo_direct {
+ set peers {
+  type ipv4_addr
+  elements = { 192.168.0.100, 192.168.0.PHONE, 192.168.0.ROUTER }
+ }
  chain input {
   type filter hook input priority -10; policy accept;
-  ip saddr 192.168.0.100 ip daddr 192.168.0.221 tcp dport { 28476, 48984, 48989, 49010 } accept
-  ip saddr 192.168.0.100 ip daddr 192.168.0.221 udp dport { 48999, 49100, 49200 } accept
+  ip saddr @peers ip daddr 192.168.0.221 tcp dport { 28476, 48984, 48989, 49010 } accept
+  ip saddr @peers ip daddr 192.168.0.221 udp dport { 48999, 49100, 49200 } accept
   tcp dport { 28476, 48984, 48989, 49010 } drop
   udp dport { 48999, 49100, 49200 } drop
  }

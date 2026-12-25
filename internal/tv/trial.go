@@ -37,9 +37,9 @@ type LaunchBroker interface {
 	CancelContext(ctx context.Context, device, reservation string) error
 }
 
-// NewBrokered explicitly enables the host supervisor for one TV.
+// NewBrokered explicitly enables the host supervisor for up to four devices.
 func NewBrokered(c *Catalog, tokens map[string]string, client LaunchBroker) (*Service, error) {
-	if c == nil || client == nil || len(tokens) != 1 {
+	if c == nil || client == nil || len(tokens) < 1 || len(tokens) > 4 {
 		return nil, runner.ErrHost
 	}
 	for device := range tokens {
