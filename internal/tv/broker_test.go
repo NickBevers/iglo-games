@@ -2,6 +2,7 @@ package tv
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ func (b *fakeBroker) CancelContext(ctx context.Context, device, id string) error
 func TestBrokeredTV(t *testing.T) {
 	_, c, _ := fixture(t)
 	b := &fakeBroker{id: strings.Repeat("A", 26)}
-	for _, tokens := range []map[string]string{{"one": tv1, "two": tv2}, {"one / two": tv1}, {"one": "bad"}} {
+	for _, tokens := range []map[string]string{{"one": tv1, "two": tv1}, {"one / two": tv1}, {"one": "bad"}} {
 		if _, err := NewBrokered(c, tokens, b); err == nil {
 			t.Fatal("invalid credentials accepted")
 		}
@@ -113,5 +114,43 @@ func TestBrokeredTVOptIn(t *testing.T) {
 	w := call(s, "POST", "/launches", tv1, body)
 	if w.Code != 200 || b.calls != 1 || !b.autoSave {
 		t.Fatal("opt-in did not reach broker", w.Body)
+	}
+}
+
+func TestBrokeredDeviceLimits(t *testing.T) {
+	_, c, _ := fixture(t)
+	b := &fakeBroker{id: strings.Repeat("A", 26)}
+	tokens := map[string]string{}
+	if _, err := NewBrokered(c, tokens, b); err == nil {
+		t.Fatal("accepted no devices")
+	}
+	for _, name := range []string{"tv", "phone", "A._~-0", strings.Repeat("z", 128)} {
+		tokens[name] = rand.Text() + rand.Text()
+		if _, err := NewBrokered(c, tokens, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens["five"] = rand.Text() + rand.Text()
+	if _, err := NewBrokered(c, tokens, b); err == nil {
+		t.Fatal("accepted five devices")
+	}
+}
+
+func TestPhoneGetsBusyDuringTVGame(t *testing.T) {
+	_, c, _ := fixture(t)
+	b := &fakeBroker{id: strings.Repeat("A", 26)}
+	tokens := map[string]string{"tv": rand.Text() + rand.Text(), "phone": rand.Text() + rand.Text()}
+	s, err := NewBrokered(c, tokens, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"game_id":"%s","request_id":"r"}`, c.games[0].ID)
+	if w := call(s, "POST", "/launches", tokens["tv"], body); w.Code != 200 || b.device != "tv" {
+		t.Fatal("TV launch failed")
+	}
+	b.err = runner.ErrBusy
+	w := call(s, "POST", "/launches", tokens["phone"], body)
+	if b.device != "phone" || w.Code != 409 || strings.TrimSpace(w.Body.String()) != `{"error":"session_busy"}` {
+		t.Fatal("phone did not receive busy")
 	}
 }
