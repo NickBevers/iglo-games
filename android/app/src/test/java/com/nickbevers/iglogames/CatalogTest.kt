@@ -5,6 +5,12 @@ import com.nickbevers.iglogames.launch.LaunchRepository
 import com.nickbevers.iglogames.launch.Preferences
 import android.content.SharedPreferences
 import java.lang.reflect.Proxy
+import com.nickbevers.iglogames.tls.PinnedTls
+import java.net.URL
+import java.security.PublicKey
+import java.security.cert.Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLException
 import com.nickbevers.iglogames.setup.Setup
 import kotlin.concurrent.thread
@@ -38,7 +44,7 @@ private class Identity {
         .invoke(generator, name.getConstructor(String::class.java).newInstance("CN=localhost"), 3600L)
         as X509Certificate
 
-    private val leaf = certificate()
+    val leaf = certificate()
     fun pin(other: Boolean = false): String {
         val cert = if (other) certificate() else leaf
         return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(cert.encoded))
@@ -177,15 +183,104 @@ class CatalogTest {
         assertNull(store().read())
     }
 
-    @Test fun sslFailureStopsAfterOneAttempt() {
-        var attempts = 0
-        val repository = LaunchRepository(client, store(), send = { _, id ->
-            attempts++
-            assertEquals(id, JSONObject(store().read()!!).getString("requestId"))
-            throw SSLException("Handshake failed")
+    private val success = 200 to """{"id":"run","app":"Game session"}"""
+
+    private fun dropReply(time: Long): String {
+        var ticks = 0L
+        val repo = LaunchRepository(client, store(), wallTime = { time }) { ticks++ * 15_000_000_000L }
+        replies.add(0 to "")
+        assertThrows(IOException::class.java) { repo.launch(game) }
+        return JSONObject(bodies.single()).getString("request_id")
+    }
+
+    @Test fun switchingGamesReplaysThenReleases() {
+        dropReply(1000)
+        replies.add(success)
+        replies.add(204 to "")
+        replies.add(success)
+        LaunchRepository(client, store(), wallTime = { 2000 }).launch(game.copy(id = "two"))
+        val post = "POST /api/gaming/tv/v1/launches"
+        assertEquals(listOf(post, post, "DELETE /api/gaming/tv/v1/launches/run", post), paths.toList())
+        assertEquals(bodies.first(), bodies.elementAt(1))
+        assertEquals("two", JSONObject(bodies.last()).getString("game_id"))
+    }
+
+    @Test fun switchingGamesContinuesAfterDefiniteError() {
+        dropReply(1000)
+        replies.add(409 to """{"error":"session_busy"}""")
+        replies.add(success)
+        val repo = LaunchRepository(client, store(), wallTime = { 2000 })
+        assertEquals("two", repo.launch(game.copy(id = "two")).gameId)
+        assertEquals(3, paths.size)
+        assertEquals(bodies.first(), bodies.elementAt(1))
+    }
+
+    @Test fun expiredRequestGetsFreshIdWithoutBusyError() {
+        val stale = dropReply(1000)
+        val repo = LaunchRepository(client, store(), wallTime = { 31_001 }, send = { gameId, id ->
+            replies.add(if (id == stale) 409 to """{"error":"session_busy"}""" else success)
+            client.launch(gameId, id)
+        })
+        assertEquals("run", repo.launch(game).id)
+        assertNotEquals(stale, JSONObject(bodies.last()).getString("request_id"))
+    }
+
+    @Test fun corruptRecordIsCleared() {
+        store().write("{")
+        assertNull(LaunchRepository(client, store()).active())
+        assertNull(store().read())
+    }
+
+    private fun assertPendingReplay() {
+        val original = bodies.single()
+        assertEquals(JSONObject(original).getString("request_id"), JSONObject(store().read()!!).getString("requestId"))
+        replies.add(success)
+        LaunchRepository(client, store()).launch(game)
+        assertEquals(listOf(original, original), bodies.toList())
+    }
+
+    @Test fun sslFailureStopsAfterOneAttemptAndKeepsRequest() {
+        replies.add(success)
+        val repository = LaunchRepository(client, store(), send = { gameId, id ->
+            client.launch(gameId, id)
+            throw SSLException("Connection failed")
         })
         assertThrows(SSLException::class.java) { repository.launch(game) }
-        assertEquals(1, attempts)
+        assertPendingReplay()
+    }
+
+    @Test fun malformedSuccessKeepsRequest() {
+        replies.add(200 to "{}")
+        assertThrows(GamesException::class.java) { LaunchRepository(client, store()).launch(game) }
+        assertPendingReplay()
+    }
+
+    // URL, Certificate, Proxy and SSLSession checked in OpenJDK 17.0.21.1 on 2026-12-25.
+    @Test fun verifierAcceptsOnlyPinnedLeaf() {
+        val tls = PinnedTls(identity.pin())
+        fun verifier() = (URL("https://127.0.0.1").openConnection() as HttpsURLConnection)
+            .also(tls::configure).hostnameVerifier
+        val check = verifier()
+        assertSame(check, verifier())
+        fun accepts(vararg chain: Certificate): Boolean {
+            val type = SSLSession::class.java
+            val session = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
+                require(method.name == "getPeerCertificates")
+                chain
+            } as SSLSession
+            return check.verify("localhost", session)
+        }
+        val other = object : Certificate("other") {
+            override fun getEncoded() = identity.leaf.encoded
+            override fun getPublicKey() = identity.leaf.publicKey
+            override fun verify(key: PublicKey) = error("Unexpected verification")
+            override fun verify(key: PublicKey, sigProvider: String) = error("Unexpected verification")
+            override fun toString() = "other"
+        }
+        assertFalse(accepts())
+        assertFalse(accepts(other))
+        assertFalse(accepts(Identity().leaf))
+        assertTrue(accepts(identity.leaf))
     }
 
     @Test fun emptyUnauthorizedAndMissingCover() {

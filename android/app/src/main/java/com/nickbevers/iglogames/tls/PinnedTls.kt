@@ -32,18 +32,20 @@ internal class PinnedTls(private val pin: String) : X509TrustManager {
         return hash.joinToString("") { "%02x".format(it) } == pin
     }
 
+    // SSLSession and HttpsURLConnection checked in OpenJDK 17.0.21.1 on 2026-12-25.
+    private val verifier = javax.net.ssl.HostnameVerifier { _, session ->
+        try {
+            val leaf = session.peerCertificates.firstOrNull() as? X509Certificate
+            leaf != null && matches(leaf)
+        } catch (_: SSLPeerUnverifiedException) {
+            false
+        } catch (_: CertificateException) {
+            false
+        }
+    }
+
     fun configure(connection: HttpsURLConnection) {
         connection.sslSocketFactory = factory
-        // SSLSession and HttpsURLConnection checked in OpenJDK 17.0.21.1 on 2026-12-25.
-        connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, session ->
-            try {
-                val leaf = session.peerCertificates.firstOrNull() as? X509Certificate
-                leaf != null && matches(leaf)
-            } catch (_: SSLPeerUnverifiedException) {
-                false
-            } catch (_: CertificateException) {
-                false
-            }
-        }
+        connection.hostnameVerifier = verifier
     }
 }
