@@ -64,7 +64,9 @@ class GamesClient(private val setup: Setup) {
     }
 
     fun launch(gameId: String, requestId: String): Launch {
-        val body = JSONObject().put("game_id", gameId).put("request_id", requestId)
+        // Ask for the same once a minute checkpoint as the TV. The host only writes it to
+        // .state.iglo-auto and never loads it at start, so the in-game save stays the real one.
+        val body = JSONObject().put("game_id", gameId).put("request_id", requestId).put("auto_save", true)
         return json("launches", body) { Launch(it.getString("id"), it.getString("app")) }
     }
 

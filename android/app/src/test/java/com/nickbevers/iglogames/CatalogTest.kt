@@ -193,6 +193,12 @@ class CatalogTest {
         return JSONObject(bodies.single()).getString("request_id")
     }
 
+    @Test fun launchAsksForTheCheckpoint() {
+        replies.add(success)
+        LaunchRepository(client, store()).launch(game)
+        assertEquals(true, JSONObject(bodies.single()).getBoolean("auto_save"))
+    }
+
     @Test fun switchingGamesReplaysThenReleases() {
         dropReply(1000)
         replies.add(success)
