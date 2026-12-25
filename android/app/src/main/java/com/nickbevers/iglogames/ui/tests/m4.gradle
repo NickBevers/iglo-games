@@ -1,0 +1,19 @@
+// From android, run ./gradlew -I app/src/main/java/com/nickbevers/iglogames/ui/tests/m4.gradle :app:testDebugUnitTest
+// Checked beforeProject and Copy in Gradle 8.13.0 sources on 2026-12-25.
+// Keep JUnit code outside main compilation without changing the app build.
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            def tests = project.file('src/main/java/com/nickbevers/iglogames/ui/tests')
+            def sources = project.layout.buildDirectory.dir('generated/m4Tests')
+            def generate = project.tasks.register('generatePlayerTests', Copy) {
+                from tests
+                include '*.kt.in'
+                rename { name -> name.dropRight(3) }
+                into sources
+            }
+            project.android.sourceSets.test.java.srcDir(sources.get().asFile)
+            project.tasks.matching { it.name == "preBuild" }.configureEach { dependsOn generate }
+        }
+    }
+}
