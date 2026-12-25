@@ -63,10 +63,10 @@ class GamesClient(private val setup: Setup) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { covers.value.put(id, it) }
     }
 
-    fun launch(gameId: String, requestId: String): Launch {
+    fun launch(gameId: String, requestId: String, autoSave: Boolean): Launch {
         // Ask for the same once a minute checkpoint as the TV. The host only writes it to
         // .state.iglo-auto and never loads it at start, so the in-game save stays the real one.
-        val body = JSONObject().put("game_id", gameId).put("request_id", requestId).put("auto_save", true)
+        val body = JSONObject().put("game_id", gameId).put("request_id", requestId).put("auto_save", autoSave)
         return json("launches", body) { Launch(it.getString("id"), it.getString("app")) }
     }
 

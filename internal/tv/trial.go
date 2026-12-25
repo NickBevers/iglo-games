@@ -3,6 +3,7 @@ package tv
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 
 	"github.com/NickBevers/iglo-games/internal/runner"
@@ -79,6 +80,11 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 		return launch{}, "game_missing"
 	}
 	if err != nil {
+		return launch{}, "unsupported_console"
+	}
+	// GameCube has no checkpoint support. Refuse it here, because the host
+	// stops taking launches after a failed provision until it restarts.
+	if req.AutoSave && strings.HasPrefix(string(selected), "roms/gc/") {
 		return launch{}, "unsupported_console"
 	}
 	var id string

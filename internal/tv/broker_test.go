@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -152,5 +154,39 @@ func TestPhoneGetsBusyDuringTVGame(t *testing.T) {
 	w := call(s, "POST", "/launches", tokens["phone"], body)
 	if b.device != "phone" || w.Code != 409 || strings.TrimSpace(w.Body.String()) != `{"error":"session_busy"}` {
 		t.Fatal("phone did not receive busy")
+	}
+}
+
+func TestGameCubeCheckpointNeverReachesBroker(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "roms/gc/Cube.rvz")
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	c, err := Scan(root)
+	if err != nil || len(c.games) != 1 {
+		t.Fatal("no GameCube game", err)
+	}
+	b := &fakeBroker{id: strings.Repeat("A", 26)}
+	s, err := NewBrokered(c, map[string]string{"phone": tv1}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"game_id":"%s","request_id":"r","auto_save":true}`, c.games[0].ID)
+	w := call(s, "POST", "/launches", tv1, body)
+	if w.Code == 200 || b.calls != 0 || !strings.Contains(w.Body.String(), "unsupported_console") {
+		t.Fatal("GameCube checkpoint reached the broker", w.Code, w.Body)
+	}
+	body = fmt.Sprintf(`{"game_id":"%s","request_id":"r2"}`, c.games[0].ID)
+	if w := call(s, "POST", "/launches", tv1, body); w.Code != 200 || b.calls != 1 {
+		t.Fatal("plain GameCube launch failed", w.Code, w.Body)
 	}
 }

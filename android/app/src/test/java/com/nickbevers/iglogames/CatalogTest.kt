@@ -199,6 +199,25 @@ class CatalogTest {
         assertEquals(true, JSONObject(bodies.single()).getBoolean("auto_save"))
     }
 
+    @Test fun gameCubeLaunchSkipsTheCheckpoint() {
+        replies.add(success)
+        LaunchRepository(client, store()).launch(game.copy(systemId = "gc"))
+        assertEquals(false, JSONObject(bodies.single()).getBoolean("auto_save"))
+    }
+
+    @Test fun replayOfAnotherGameKeepsItsCheckpointChoice() {
+        var ticks = 0L
+        val repo = LaunchRepository(client, store(), wallTime = { 1000 }) { ticks++ * 15_000_000_000L }
+        replies.add(0 to "")
+        assertThrows(IOException::class.java) { repo.launch(game.copy(id = "cube", systemId = "gc")) }
+        replies.add(success)
+        replies.add(204 to "")
+        replies.add(success)
+        LaunchRepository(client, store(), wallTime = { 2000 }).launch(game)
+        assertEquals(false, JSONObject(bodies.elementAt(1)).getBoolean("auto_save"))
+        assertEquals(true, JSONObject(bodies.last()).getBoolean("auto_save"))
+    }
+
     @Test fun switchingGamesReplaysThenReleases() {
         dropReply(1000)
         replies.add(success)
@@ -223,9 +242,9 @@ class CatalogTest {
 
     @Test fun expiredRequestGetsFreshIdWithoutBusyError() {
         val stale = dropReply(1000)
-        val repo = LaunchRepository(client, store(), wallTime = { 31_001 }, send = { gameId, id ->
+        val repo = LaunchRepository(client, store(), wallTime = { 31_001 }, send = { gameId, id, autoSave ->
             replies.add(if (id == stale) 409 to """{"error":"session_busy"}""" else success)
-            client.launch(gameId, id)
+            client.launch(gameId, id, autoSave)
         })
         assertEquals("run", repo.launch(game).id)
         assertNotEquals(stale, JSONObject(bodies.last()).getString("request_id"))
@@ -247,8 +266,8 @@ class CatalogTest {
 
     @Test fun sslFailureStopsAfterOneAttemptAndKeepsRequest() {
         replies.add(success)
-        val repository = LaunchRepository(client, store(), send = { gameId, id ->
-            client.launch(gameId, id)
+        val repository = LaunchRepository(client, store(), send = { gameId, id, autoSave ->
+            client.launch(gameId, id, autoSave)
             throw SSLException("Connection failed")
         })
         assertThrows(SSLException::class.java) { repository.launch(game) }
@@ -305,7 +324,7 @@ class CatalogTest {
         replies.add(200 to """{"systems":[{}]}""")
         unknown { client.systems() }
         replies.add(200 to "{}")
-        unknown { client.launch(game.id, "request") }
+        unknown { client.launch(game.id, "request", true) }
         replies.add(200 to """{"games":[]}""" + " ".repeat(256 * 1024))
         unknown { client.recent() }
         replies.add(200 to "x".repeat(2 * 1024 * 1024 + 1))
