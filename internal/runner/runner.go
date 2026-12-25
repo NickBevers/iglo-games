@@ -4,14 +4,13 @@ package runner
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 var (
@@ -25,7 +24,12 @@ var (
 // Config holds trusted absolute host paths. Profile is a dedicated home
 // directory. Library must be a stable read only mount throughout play.
 type Config struct {
-	RetroArch, Core, Profile, Library string
+	RetroArch, Profile, Library string
+	Core                        string // Single mGBA core for Run.
+	Cores                       string // Trusted directory for RunGame.
+	Dolphin                     string // Standalone Dolphin AppImage for RunGame.
+	AutoSave                    bool   // Periodic checkpoints for RetroArch.
+	CheckpointRetroArch         string // Optional trusted binary for checkpoint-enabled sessions.
 }
 
 // GBA is a catalog path like roms/gba/Game.gba. Only a trusted local
@@ -34,26 +38,7 @@ type GBA string
 
 // Valid checks the catalog path and its regular file under a stable library.
 func (rom GBA) Valid(library string) bool {
-	const prefix = "roms/gba/"
-	name, ok := strings.CutPrefix(string(rom), prefix)
-	if !ok || len(name) > 255 || strings.HasPrefix(name, ".") ||
-		!utf8.ValidString(name) || strings.ContainsAny(name, "/\\#") ||
-		strings.IndexFunc(name, unicode.IsControl) >= 0 ||
-		!strings.EqualFold(filepath.Ext(name), ".gba") {
-		return false
-	}
-	root, err := os.OpenRoot(library)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	for _, dir := range []string{"roms", "roms/gba"} {
-		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
-			return false
-		}
-	}
-	info, err := root.Lstat(string(rom))
-	return err == nil && info.Mode().IsRegular()
+	return Game(rom).emulator() == mgba && Game(rom).Valid(library)
 }
 
 func regular(path string) bool {
@@ -61,25 +46,51 @@ func regular(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// Run holds the profile until the child exits. Cancellation requests a
-// normal shutdown and allows ten seconds for saves before forcing exit.
+func hostPath(p string) bool {
+	return filepath.IsAbs(p) && p == filepath.Clean(p) && len(p) <= 4095 && !strings.ContainsAny(p, "\x00\r\n#")
+}
+
+// Run preserves the original GBA trial with its single trusted core.
 func (c Config) Run(ctx context.Context, rom GBA) error {
+	if Game(rom).emulator() != mgba {
+		return ErrMissing
+	}
+	return c.run(ctx, Game(rom), mgba, c.Core)
+}
+
+// RunGame chooses the emulator from a catalog path. Only the operator
+// configures executables and the directory that holds trusted cores.
+func (c Config) RunGame(ctx context.Context, rom Game) error {
+	emu := rom.emulator()
+	if emu == "" {
+		return ErrMissing
+	}
+	if emu == dolphin {
+		return c.run(ctx, rom, emu, "")
+	}
+	if !hostPath(c.Cores) {
+		return ErrHost
+	}
+	return c.run(ctx, rom, emu, filepath.Join(c.Cores, string(emu)))
+}
+
+const gameBoyConfig = `sort_savefiles_by_content_enable = "true"
+sort_savestates_by_content_enable = "true"
+savestate_auto_save = "false"
+savestate_auto_load = "false"
+`
+
+// Both launch modes hold one lease until the child exits. Cancellation
+// requests a normal shutdown and allows ten seconds for saves.
+func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, p := range []string{c.RetroArch, c.Core, c.Profile, c.Library} {
-		if !filepath.IsAbs(p) || p != filepath.Clean(p) || len(p) > 4095 || strings.ContainsAny(p, "\x00\r\n#") {
-			return ErrHost
-		}
-	}
-	if !regular(c.Core) {
-		return ErrCore
-	}
-	cfg := filepath.Join(c.Profile, ".config", "retroarch", "retroarch.cfg")
-	if !regular(cfg) || !regular(c.RetroArch) {
+	if !hostPath(c.Library) || !hostPath(c.Profile) || strings.Contains(c.Profile, "|") {
 		return ErrHost
 	}
-	if !rom.Valid(c.Library) {
+	file := filepath.Join(c.Library, string(rom))
+	if !hostPath(file) || !rom.Valid(c.Library) {
 		return ErrMissing
 	}
 
@@ -98,15 +109,88 @@ func (c Config) Run(ctx context.Context, rom GBA) error {
 		return ErrHost
 	}
 
-	// RetroArch v1.22.2 retroarch.c, checked 2026-12-21. Keep the profile
-	// config in charge of save directories and controller bindings.
-	cmd := exec.CommandContext(ctx, c.RetroArch, "--config", cfg, "-L", c.Core, filepath.Join(c.Library, string(rom)))
+	var cmd *exec.Cmd
+	if emu == dolphin {
+		if !hostPath(c.Dolphin) || !regular(c.Dolphin) {
+			return ErrHost
+		}
+		// Dolphin 2609 AppImage in ES-DE b718b0a0782a, checked
+		// 2026-12-21 against --help and the image launcher.
+		cmd = exec.CommandContext(ctx, c.Dolphin, "--appimage-extract-and-run", "--batch", "--exec="+file)
+	} else {
+		// RetroArch v1.22.2 retroarch.c, checked 2026-12-21. Keep the
+		// profile in charge of save directories and controller bindings.
+		cfg := filepath.Join(c.Profile, ".config", "retroarch", "retroarch.cfg")
+		if !hostPath(c.RetroArch) || !hostPath(core) || !regular(cfg) || !regular(c.RetroArch) {
+			return ErrHost
+		}
+		if !regular(core) {
+			return ErrCore
+		}
+		if c.AutoSave {
+			patched := c.CheckpointRetroArch
+			if patched == "" {
+				patched = c.RetroArch
+			}
+			if hostPath(patched) && regular(patched) && c.supportsCheckpoints(ctx, patched) {
+				c.RetroArch = patched
+			} else {
+				c.AutoSave = false
+				if ctx.Err() == nil {
+					log.Print("RetroArch lacks Iglo checkpoint support. Starting without periodic checkpoints.")
+				}
+			}
+		}
+		args := []string{"--config", cfg, "-L", core, file}
+		settings := c.retroArchOverrides(emu)
+		if emu == melonDS {
+			dsSettings, err := c.dsConfig(file)
+			if err != nil {
+				return err
+			}
+			settings += dsSettings
+		}
+		if settings != "" {
+			override, err := os.CreateTemp(c.Profile, ".iglo-retroarch-*.cfg")
+			if err != nil {
+				return ErrHost
+			}
+			defer os.Remove(override.Name())
+			_, err = override.WriteString(settings)
+			if closeErr := override.Close(); err != nil || closeErr != nil {
+				return ErrHost
+			}
+			args = append(args, "--appendconfig", override.Name())
+		}
+		cmd = exec.CommandContext(ctx, c.RetroArch, args...)
+	}
+
+	return c.execute(ctx, cmd, lock, emu)
+}
+
+func (c Config) execute(ctx context.Context, cmd *exec.Cmd, lock *os.File, emu emulator) error {
 	cmd.Dir = c.Profile
-	cmd.Env = append(cmd.Environ(), "HOME="+c.Profile, "XDG_CONFIG_HOME="+filepath.Join(c.Profile, ".config"))
+	cmd.Env = append(cmd.Environ(), "HOME="+c.Profile,
+		"XDG_CONFIG_HOME="+filepath.Join(c.Profile, ".config"),
+		"XDG_DATA_HOME="+filepath.Join(c.Profile, ".local", "share"),
+		"XDG_CACHE_HOME="+filepath.Join(c.Profile, ".cache"))
 	// Let the emulator retain the lock if this supervisor dies.
 	cmd.ExtraFiles = []*os.File{lock}
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	if emu == dolphin {
+		// The AppImage starts a helper and the emulator. Give all three
+		// processes the same shutdown request in their own process group.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	}
 	cmd.WaitDelay = 10 * time.Second
+	if c.AutoSave && emu != dolphin {
+		return executeWithCheckpoints(ctx, cmd, time.Minute)
+	}
+	return waitForEmulator(ctx, cmd)
+}
+
+func waitForEmulator(ctx context.Context, cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

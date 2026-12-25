@@ -10,7 +10,10 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/NickBevers/iglo-games/internal/runner"
 )
 
 type system struct {
@@ -19,11 +22,12 @@ type system struct {
 	Count int    `json:"count"`
 }
 type game struct {
-	ID              string `json:"id"`
-	System          string `json:"system_id"`
-	Title           string `json:"title"`
-	HasCover        bool   `json:"has_cover"`
-	rom, cover, key string
+	ID                       string `json:"id"`
+	System                   string `json:"system_id"`
+	Title                    string `json:"title"`
+	FullTitle                string `json:"full_title,omitempty"`
+	HasCover                 bool   `json:"has_cover"`
+	rom, cover, key, fullKey string
 }
 type Catalog struct {
 	root    *os.Root
@@ -50,7 +54,7 @@ func Scan(root *os.Root) (*Catalog, error) {
 	if info, err := root.Lstat("roms"); err != nil || !info.IsDir() {
 		return nil, errors.New("missing roms directory")
 	}
-	for _, s := range []system{{"gb", "Game Boy", 0}, {"gbc", "Game Boy Color", 0}, {"gba", "Game Boy Advance", 0}, {"n64", "Nintendo 64", 0}, {"gc", "GameCube", 0}} {
+	for _, s := range []system{{"gb", "Game Boy", 0}, {"gbc", "Game Boy Color", 0}, {"gba", "Game Boy Advance", 0}, {"nds", "Nintendo DS", 0}, {"n64", "Nintendo 64", 0}, {"gc", "GameCube", 0}} {
 		dir := "roms/" + s.ID
 		entries, err := readDir(root, dir)
 		if err != nil {
@@ -87,22 +91,33 @@ func Scan(root *os.Root) (*Catalog, error) {
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if strings.HasPrefix(name, ".") || !utf8.ValidString(name) || strings.ContainsAny(name, "\\\r\n") || (!e.Type().IsRegular() && !e.IsDir()) {
+			if strings.HasPrefix(name, ".") || !utf8.ValidString(name) || strings.ContainsRune(name, '\\') || strings.IndexFunc(name, unicode.IsControl) >= 0 || (!e.Type().IsRegular() && !e.IsDir()) {
 				continue
 			}
 			switch strings.ToLower(name) {
 			case "gamelist.xml", "media", "images", "videos", "manuals":
 				continue
 			}
+			if s.ID == "nds" && (!e.Type().IsRegular() || !runner.Game(dir+"/"+name).Supported()) {
+				continue
+			}
 			stem := name
 			if !e.IsDir() {
 				stem = strings.TrimSuffix(name, path.Ext(name))
 			}
-			title := stem
-			if i := strings.IndexAny(stem, "(["); i > 0 && strings.TrimSpace(stem[:i]) != "" {
-				title = strings.TrimSpace(stem[:i])
+			// A blank or control character title makes the TV reject the whole page.
+			title := strings.TrimSpace(stem)
+			if title == "" {
+				continue
+			}
+			fullTitle := title
+			if i := strings.IndexAny(title, "(["); i > 0 && strings.TrimSpace(title[:i]) != "" {
+				title = strings.TrimSpace(title[:i])
 			}
 			g := game{ID: opaque(s.ID + "/" + name), System: s.ID, Title: title, key: strings.ToLower(title)}
+			if fullTitle != title {
+				g.FullTitle, g.fullKey = fullTitle, strings.ToLower(fullTitle)
+			}
 			if e.Type().IsRegular() {
 				g.rom = dir + "/" + name
 			}
@@ -156,7 +171,7 @@ func (c *Catalog) search(system, q, cursor string) (page, bool) {
 	q = strings.ToLower(strings.TrimSpace(q))
 	token := func(id string) string { return opaque(system + "\x00" + q + "\x00" + id) }
 	for _, g := range c.games {
-		if (system != "" && g.System != system) || !strings.Contains(g.key, q) {
+		if (system != "" && g.System != system) || (!strings.Contains(g.key, q) && !strings.Contains(g.fullKey, q)) {
 			continue
 		}
 		if cursor != "" {

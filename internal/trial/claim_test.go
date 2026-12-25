@@ -142,3 +142,22 @@ func TestIncompleteReply(t *testing.T) {
 		t.Fatal("truncated path accepted")
 	}
 }
+
+func TestClaimCarriesAutosaveOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		l, dir, socket := fixture(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		served := make(chan error, 1)
+		go func() {
+			served <- l.serveGame(ctx, dir, enabled, func(context.Context, *net.UnixConn) bool {
+				return true
+			}, func() (runner.Game, bool) { return runner.Game(game), true })
+		}()
+		got, flag, err := ReceiveLaunch(ctx, socket, dir)
+		serveErr := <-served
+		cancel()
+		if err != nil || serveErr != nil || got != runner.Game(game) || flag != enabled {
+			t.Fatalf("claim = %q, %v, %v; server = %v", got, flag, err, serveErr)
+		}
+	}
+}

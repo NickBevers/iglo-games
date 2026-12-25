@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +45,21 @@ func (l *Listener) Close() error { return l.socket.Close() }
 // Consume must atomically recheck ownership, cancellation and expiry for
 // that same reservation. A failed write never rolls back consumption.
 func (l *Listener) Serve(ctx context.Context, library string, attest func(context.Context, *net.UnixConn) bool, consume func() (runner.GBA, bool)) error {
+	if consume == nil {
+		return runner.ErrHost
+	}
+	return l.ServeGame(ctx, library, attest, func() (runner.Game, bool) {
+		rom, ok := consume()
+		return runner.Game(rom), ok && rom.Valid(library)
+	})
+}
+
+// ServeGame uses the same one-shot admission for each supported console.
+func (l *Listener) ServeGame(ctx context.Context, library string, attest func(context.Context, *net.UnixConn) bool, consume func() (runner.Game, bool)) error {
+	return l.serveGame(ctx, library, false, attest, consume)
+}
+
+func (l *Listener) serveGame(ctx context.Context, library string, autoSave bool, attest func(context.Context, *net.UnixConn) bool, consume func() (runner.Game, bool)) error {
 	if !l.used.CompareAndSwap(false, true) {
 		return runner.ErrHost
 	}
@@ -66,10 +82,14 @@ func (l *Listener) Serve(ctx context.Context, library string, attest func(contex
 		return runner.ErrHost
 	}
 	rom, ok := consume()
-	if !ok || !rom.Valid(library) || ctx.Err() != nil {
+	if !ok || !rom.Valid(library) || len(rom) > maxSelection || strings.ContainsAny(string(rom), "\r\n") || ctx.Err() != nil {
 		return runner.ErrHost
 	}
-	if _, err := io.WriteString(conn, string(rom)+"\n"); err != nil {
+	line := string(rom) + "\n"
+	if autoSave {
+		line += "autosave\n"
+	}
+	if _, err := io.WriteString(conn, line); err != nil {
 		return runner.ErrHost
 	}
 	return nil
@@ -78,28 +98,49 @@ func (l *Listener) Serve(ctx context.Context, library string, attest func(contex
 // Receive sends no input. Require a complete line and EOF so a truncated
 // reply cannot select a different file.
 func Receive(ctx context.Context, socket, library string) (runner.GBA, error) {
+	game, err := ReceiveGame(ctx, socket, library)
+	if err != nil || !runner.GBA(game).Valid(library) {
+		return "", runner.ErrHost
+	}
+	return runner.GBA(game), nil
+}
+
+const maxSelection = 512
+
+// ReceiveGame accepts only one complete, validated game path.
+func ReceiveGame(ctx context.Context, socket, library string) (runner.Game, error) {
+	game, autoSave, err := ReceiveLaunch(ctx, socket, library)
+	if autoSave {
+		return "", runner.ErrHost
+	}
+	return game, err
+}
+
+// ReceiveLaunch adds an optional trusted flag after the validated game path.
+func ReceiveLaunch(ctx context.Context, socket, library string) (runner.Game, bool, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok || !filepath.IsAbs(socket) {
-		return "", runner.ErrHost
+		return "", false, runner.ErrHost
 	}
 	conn, err := new(net.Dialer).DialContext(ctx, "unix", socket)
 	if err != nil {
-		return "", runner.ErrHost
+		return "", false, runner.ErrHost
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	if conn.SetDeadline(deadline) != nil {
-		return "", runner.ErrHost
+		return "", false, runner.ErrHost
 	}
-	const limit = len("roms/gba/") + 255 + 1
+	const limit = maxSelection + len("\nautosave\n")
 	data, err := io.ReadAll(io.LimitReader(conn, int64(limit+1)))
 	if err != nil || len(data) == 0 || len(data) > limit || data[len(data)-1] != '\n' {
-		return "", runner.ErrHost
+		return "", false, runner.ErrHost
 	}
-	rom := runner.GBA(data[:len(data)-1])
-	if !rom.Valid(library) || ctx.Err() != nil {
-		return "", runner.ErrHost
+	path, option, found := strings.Cut(string(data[:len(data)-1]), "\n")
+	rom := runner.Game(path)
+	if len(rom) > maxSelection || !rom.Valid(library) || strings.ContainsAny(path, "\r\n") || found && option != "autosave" || ctx.Err() != nil {
+		return "", false, runner.ErrHost
 	}
-	return rom, nil
+	return rom, found, nil
 }

@@ -70,11 +70,11 @@ func TestCatalog(t *testing.T) {
 	}
 	w = call(s, "GET", "/games?q=POK%C3%89", tv2, "")
 	var p page
-	if json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Games) != 2 || strings.Contains(w.Body.String(), "USA") {
+	if json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Games) != 2 {
 		t.Fatal(w.Body)
 	}
 	id := p.Games[1].ID
-	if !p.Games[1].HasCover || p.Games[1].Title != "Pokémon" {
+	if !p.Games[1].HasCover || p.Games[1].Title != "Pokémon" || p.Games[1].FullTitle != "Pokémon (USA)" {
 		t.Fatal(p)
 	}
 	url := "/games/" + id + "/cover"
