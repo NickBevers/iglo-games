@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -22,10 +23,22 @@ import (
 	"github.com/NickBevers/iglo-games/internal/tv"
 )
 
+type deviceList []trialhost.Device
+
+func (list *deviceList) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode((*[]trialhost.Device)(list)) != nil || len(*list) == 0 {
+		return runner.ErrHost
+	}
+	return nil
+}
+
 type config struct {
-	Device string
-	Run    trial.Run
-	Wolf   trial.Wolf
+	Devices deviceList
+	Device  string
+	Run     trial.Run
+	Wolf    trial.Wolf
 }
 
 func readConfig(path string) (config, error) {
@@ -85,7 +98,7 @@ func run(ctx context.Context, path, id, socket string, uid uint, direct bool) er
 		}
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
-		host, err := create(ctx, cfg.Device, catalog, cfg.Run, cfg.Wolf)
+		host, err := create(ctx, cfg.Device, catalog, cfg.Run, cfg.Wolf, cfg.Devices...)
 		if err != nil {
 			return err
 		}
@@ -105,7 +118,11 @@ func run(ctx context.Context, path, id, socket string, uid uint, direct bool) er
 	if err != nil {
 		return err
 	}
-	l, err := trial.NewManagedLease(cfg.Device, cfg.Run)
+	runs, err := trialhost.DeviceRuns(cfg.Device, cfg.Run, cfg.Devices)
+	if err != nil {
+		return err
+	}
+	l, err := trial.NewManagedLease(cfg.Device, runs[cfg.Device])
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,6 +33,42 @@ type factory struct {
 	device string
 }
 
+type Device struct {
+	Name     string
+	ClientID uint64
+}
+
+var deviceName = regexp.MustCompile(`^[a-zA-Z0-9._~-]{1,128}$`)
+
+// DeviceRuns binds each client to its own ID and the owner's profile.
+func DeviceRuns(owner string, seed trial.Run, devices []Device) (map[string]trial.Run, error) {
+	if devices == nil {
+		return map[string]trial.Run{owner: seed}, nil
+	}
+	if len(devices) < 1 || len(devices) > 4 {
+		return nil, runner.ErrHost
+	}
+	ids := make([]uint64, len(devices))
+	members := make(map[string]trial.Run, len(devices))
+	for i, d := range devices {
+		if !deviceName.MatchString(d.Name) || d.ClientID == 0 || slices.Contains(ids[:i], d.ClientID) {
+			return nil, runner.ErrHost
+		}
+		if _, exists := members[d.Name]; exists {
+			return nil, runner.ErrHost
+		}
+		ids[i] = d.ClientID
+		run := seed
+		run.ClientID = d.ClientID
+		run.PairedIDs = ids
+		members[d.Name] = run
+	}
+	if run, ok := members[owner]; !ok || run.ClientID != seed.ClientID {
+		return nil, runner.ErrHost
+	}
+	return members, nil
+}
+
 func trusted(path string, private bool, directory bool) bool {
 	st, err := os.Lstat(path)
 	if err != nil || st.Sys().(*syscall.Stat_t).Uid != 0 || st.Mode().Perm()&0022 != 0 || private && st.Mode().Perm()&0077 != 0 {
@@ -46,15 +83,19 @@ func trusted(path string, private bool, directory bool) bool {
 // NewLab requires a pristine root owned seed and a dedicated private
 // profile. No game runs in the seed itself. The lab operator must keep
 // the old lab server offline while this dedicated host owns its ports.
-func NewLab(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf) (*Supervisor, error) {
-	return newHost(ctx, device, c, seed, wolf, false)
+func NewLab(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf, devices ...Device) (*Supervisor, error) {
+	return newHost(ctx, device, c, seed, wolf, false, devices)
 }
 
-func NewDirect(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf) (*Supervisor, error) {
-	return newHost(ctx, device, c, seed, wolf, true)
+func NewDirect(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf, devices ...Device) (*Supervisor, error) {
+	return newHost(ctx, device, c, seed, wolf, true, devices)
 }
 
-func newHost(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf, direct bool) (*Supervisor, error) {
+func newHost(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, wolf trial.Wolf, direct bool, devices []Device) (*Supervisor, error) {
+	runs, err := DeviceRuns(device, seed, devices)
+	if err != nil {
+		return nil, err
+	}
 	base, hostname, ledger, history := labBase, "iglo-wolf-lab", "", ""
 	if direct {
 		base, hostname, ledger = directBase, "gaming", directBase+"/requests"
@@ -81,8 +122,14 @@ func newHost(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, 
 			return nil, runner.ErrHost
 		}
 	}
-	f := factory{seed, wolf, direct, device}
-	return &Supervisor{historyDir: history, ledger: ledger, ctx: ctx, device: device, selectGame: c.Selection, provision: f.provision, used: map[string]bool{}}, nil
+	members := make(map[string]provisioner, len(runs))
+	for name, run := range runs {
+		members[name] = factory{run, wolf, direct, name}.provision
+	}
+	return &Supervisor{
+		historyDir: history, ledger: ledger, ctx: ctx, device: device,
+		selectGame: c.Selection, provision: members[device], members: members, used: map[string]bool{},
+	}, nil
 }
 
 // The trusted Wolf configuration is provisioned offline. Replace only

@@ -50,12 +50,36 @@ func (r Run) wolfSocket() string { return r.RunDir + "/wolf/wolf.sock" }
 func (r Run) prefix() string     { return "iglo_gba_" + filepath.Base(r.RunDir) }
 func (r Run) client() string     { return strconv.FormatUint(r.ClientID, 10) }
 
+func (r Run) paired(clients clientList) bool {
+	ids := r.PairedIDs
+	if ids == nil {
+		ids = []uint64{r.ClientID}
+	}
+	if !clients.Success || len(clients.Clients) != len(ids) {
+		return false
+	}
+	expected := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		expected[strconv.FormatUint(id, 10)] = true
+	}
+	if !expected[r.client()] {
+		return false
+	}
+	folder := filepath.Base(filepath.Dir(r.Profile))
+	for _, client := range clients.Clients {
+		if !expected[client.ID] || client.Folder != folder {
+			return false
+		}
+		delete(expected, client.ID)
+	}
+	return len(expected) == 0
+}
+
 func (r Run) wolfApp(ctx context.Context) string {
 	var clients clientList
 	var apps appList
 	if !localRequest(ctx, r.wolfSocket(), http.MethodGet, "/api/v1/clients", &clients) ||
-		!clients.Success || len(clients.Clients) != 1 || clients.Clients[0].ID != r.client() ||
-		clients.Clients[0].Folder != filepath.Base(filepath.Dir(r.Profile)) ||
+		!r.paired(clients) ||
 		!localRequest(ctx, r.wolfSocket(), http.MethodGet, "/api/v1/apps", &apps) || !apps.Success || len(apps.Apps) != 1 {
 		return ""
 	}

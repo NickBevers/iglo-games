@@ -20,6 +20,7 @@ import (
 // Keep the exclusive host lease until the runner and Wolf have both exited.
 type Run struct {
 	ClientID                 uint64
+	PairedIDs                []uint64 `json:"-"`
 	UID                      uint32
 	ContainerID, ImageID     string
 	RunDir, Profile, Library string
