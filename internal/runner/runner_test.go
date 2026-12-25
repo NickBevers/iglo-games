@@ -35,6 +35,10 @@ test "$HOME/.config" = "$XDG_CONFIG_HOME"
 test "$2" = "$HOME/.config/retroarch/retroarch.cfg"
 test -f "$4"
 test -f "$5"
+if [ "$#" = 7 ]; then
+    test "$6" = "--appendconfig"
+    cp "$7" "$HOME/override"
+fi
 printf '%s\n' "$@" > "$HOME/args"
 if test -f "$HOME/saves/test.srm"; then
     test "$(cat "$HOME/saves/test.srm")" = saved
@@ -48,7 +52,7 @@ while true; do sleep 0.05; done
 }
 
 func TestRun(t *testing.T) {
-	c := fixture(t)
+	c := libraryFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
@@ -70,6 +74,11 @@ func TestRun(t *testing.T) {
 	}
 	if err := c.Run(ctx, game); err != ErrBusy {
 		t.Fatalf("second writer %v", err)
+	}
+	const gc Game = "roms/gc/Test.rvz"
+	addGame(t, c, gc)
+	if err := c.RunGame(ctx, gc); err != ErrBusy {
+		t.Fatalf("concurrent Dolphin writer %v", err)
 	}
 	cancel()
 	check(t, <-done)

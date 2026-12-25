@@ -19,25 +19,31 @@ func main() {
 	var c runner.Config
 	flag.StringVar(&c.RetroArch, "retroarch", "", "absolute path to RetroArch")
 	flag.StringVar(&c.Core, "core", "", "absolute path to the mGBA core")
+	flag.StringVar(&c.Cores, "cores", "", "trusted core directory for the full library")
+	flag.StringVar(&c.Dolphin, "dolphin", "/Applications/dolphin-emu.AppImage", "path to the standalone Dolphin AppImage")
 	flag.StringVar(&c.Library, "library", "", "absolute path to the stable read only library")
 	flag.StringVar(&c.Profile, "profile", "", "absolute path to an isolated test home")
-	rom := flag.String("rom", "", "catalog path under roms/gba")
+	rom := flag.String("rom", "", "catalog path under roms")
 	claim := flag.String("claim", "", "private trial socket instead of a fixed ROM")
 	flag.Parse()
-	if flag.NArg() != 0 || (*rom == "") == (*claim == "") {
+	if flag.NArg() != 0 || (*rom == "") == (*claim == "") || (c.Core == "") == (c.Cores == "") {
 		flag.Usage()
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	selection := runner.GBA(*rom)
+	selection := runner.Game(*rom)
 	var err error
 	if *claim != "" {
 		request, cancel := context.WithTimeout(ctx, 30*time.Second)
-		selection, err = trial.Receive(request, *claim, c.Library)
+		selection, err = trial.ReceiveGame(request, *claim, c.Library)
 		cancel()
 	}
 	if err == nil {
-		err = c.Run(ctx, selection)
+		if c.Cores != "" {
+			err = c.RunGame(ctx, selection)
+		} else {
+			err = c.Run(ctx, runner.GBA(selection))
+		}
 	}
 	stop()
 	if err != nil {

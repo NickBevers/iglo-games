@@ -73,11 +73,11 @@ func TestTrialHandoffUsesThePreparedCatalogGame(t *testing.T) {
 	if got := call(service, "DELETE", "/launches/"+prepared.ID, tv1, ""); got.Code != 204 {
 		t.Fatalf("cancel returned %d", got.Code)
 	}
-	if _, code := reservations.prepare("two", requestForAnotherGame(matches.Games[0].ID)); code != "session_busy" {
+	if _, code := reservations.prepare(t.Context(), "two", requestForAnotherGame(matches.Games[0].ID)); code != "session_busy" {
 		t.Fatalf("claimed game released before exit: %s", code)
 	}
 	reservations.finished(prepared.ID)
-	if _, code := reservations.prepare("two", requestForAnotherGame(matches.Games[0].ID)); code != "" {
+	if _, code := reservations.prepare(t.Context(), "two", requestForAnotherGame(matches.Games[0].ID)); code != "" {
 		t.Fatalf("prepare after the previous run ended: %s", code)
 	}
 }

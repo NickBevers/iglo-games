@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -87,7 +88,7 @@ func Scan(root *os.Root) (*Catalog, error) {
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if strings.HasPrefix(name, ".") || !utf8.ValidString(name) || strings.ContainsAny(name, "\\\r\n") || (!e.Type().IsRegular() && !e.IsDir()) {
+			if strings.HasPrefix(name, ".") || !utf8.ValidString(name) || strings.ContainsRune(name, '\\') || strings.IndexFunc(name, unicode.IsControl) >= 0 || (!e.Type().IsRegular() && !e.IsDir()) {
 				continue
 			}
 			switch strings.ToLower(name) {
@@ -98,9 +99,13 @@ func Scan(root *os.Root) (*Catalog, error) {
 			if !e.IsDir() {
 				stem = strings.TrimSuffix(name, path.Ext(name))
 			}
-			title := stem
-			if i := strings.IndexAny(stem, "(["); i > 0 && strings.TrimSpace(stem[:i]) != "" {
-				title = strings.TrimSpace(stem[:i])
+			// A blank or control character title makes the TV reject the whole page.
+			title := strings.TrimSpace(stem)
+			if title == "" {
+				continue
+			}
+			if i := strings.IndexAny(title, "(["); i > 0 && strings.TrimSpace(title[:i]) != "" {
+				title = strings.TrimSpace(title[:i])
 			}
 			g := game{ID: opaque(s.ID + "/" + name), System: s.ID, Title: title, key: strings.ToLower(title)}
 			if e.Type().IsRegular() {

@@ -1,9 +1,11 @@
 # One GBA launch on a disposable Wolf host
 
-**Status on 2026-12-21.** The claim socket and bootstrap run in local tests
-with a fake host verifier. There is no live Wolf result or trusted host
-verifier yet. Keep the public launch
-route offline. Never run this on guest 108. Use a separate lab machine or VM
+**Status on 2026-12-21.** The original single GBA probe below now has
+a [supervised launch path](direct-host.md). The isolated VM passed the
+five synthetic console launches through the authenticated HTTPS catalog,
+the local broker and the real Wolf runner. Those host checks used Wolf's
+local session API. Verify the physical TV separately. Keep the public
+launch route offline. Never run this on guest 108. Use a separate lab machine or VM
 with its own Docker daemon, GPU access, network, Wolf identity and state.
 Use a test Moonlight identity. Leave the existing pairing and Retro games alone.
 
@@ -108,8 +110,8 @@ Add this entry to the runner mounts in the lab fragment.
   "/run/iglo-lab/<run>/claim:/run/iglo-claim:ro",
 ```
 
-The host still needs a supervisor for the steps below. Do not use a
-test verifier on the lab host.
+The [lab supervisor](../cmd/iglo-games-supervise) owns the generation
+and the host verifier. Do not use a test verifier on the lab host.
 
 The isolation boundary for this proof is one trusted client, one app, one
 launch attempt and one Wolf process lifetime. Use a controlled client with
