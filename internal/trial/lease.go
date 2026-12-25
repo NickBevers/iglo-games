@@ -55,6 +55,7 @@ func NewLease(device string, template Run) (*Lease, error) {
 		listener.Close()
 		return nil, err
 	}
+	template.PairedIDs = slices.Clone(template.PairedIDs)
 	template.Runtime = slices.Clone(template.Runtime)
 	return &Lease{device: device, run: template, listener: listener, now: time.Now, ready: make(chan struct{})}, nil
 }

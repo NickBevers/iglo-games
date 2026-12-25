@@ -1,4 +1,4 @@
-// Package trialhost owns a serial supervisor for one paired TV.
+// Package trialhost owns a serial supervisor for one shared profile.
 // The catalog can request a game by ID. It cannot supply any host paths.
 package trialhost
 
@@ -25,8 +25,8 @@ type generation struct {
 }
 
 type attempt struct {
-	request, game, id string
-	autoSave          bool
+	device, request, game, id string
+	autoSave                  bool
 	generation
 	started  chan struct{}
 	finished chan struct{}
@@ -34,11 +34,14 @@ type attempt struct {
 	err      error
 }
 
+type provisioner func(context.Context, runner.Game, bool) (generation, error)
+
 type Supervisor struct {
 	ctx        context.Context
 	device     string
+	members    map[string]provisioner
 	selectGame func(string) (runner.Game, error)
-	provision  func(context.Context, runner.Game, bool) (generation, error)
+	provision  provisioner
 
 	mu         sync.Mutex
 	active     *attempt
@@ -49,10 +52,14 @@ type Supervisor struct {
 	workers    sync.WaitGroup
 }
 
+func (s *Supervisor) member(device string) bool {
+	return device != "" && (device == s.device || s.members[device] != nil)
+}
+
 // Prepare serializes launches without holding the mutex while calling Docker.
 // A retry waits for the same result. Never replay a completed request.
 func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool) (string, error) {
-	if ctx.Err() != nil || s.ctx.Err() != nil || device != s.device || requestID == "" || gameID == "" {
+	if ctx.Err() != nil || s.ctx.Err() != nil || !s.member(device) || requestID == "" || gameID == "" {
 		return "", runner.ErrHost
 	}
 	game, err := s.selectGame(gameID)
@@ -66,7 +73,7 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	}
 	a := s.active
 	// Immediate relaunch after Home waits for verified retirement only.
-	if a != nil && a.draining && a.request != requestID {
+	if a != nil && a.device == device && a.draining && a.request != requestID {
 		s.mu.Unlock()
 		timer := time.NewTimer(8 * time.Second)
 		defer timer.Stop()
@@ -98,17 +105,18 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 			}
 		} else {
 			// Disposable hosts have no persistent request directory.
-			if s.used[requestID] || len(s.used) >= 1024 {
+			key := device + "\x00" + requestID
+			if s.used[key] || len(s.used) >= 1024 {
 				s.mu.Unlock()
 				return "", runner.ErrBusy
 			}
-			s.used[requestID] = true
+			s.used[key] = true
 		}
-		a = &attempt{request: requestID, game: gameID, autoSave: autoSave, started: make(chan struct{}), finished: make(chan struct{})}
+		a = &attempt{device: device, request: requestID, game: gameID, autoSave: autoSave, started: make(chan struct{}), finished: make(chan struct{})}
 		s.active = a
 
 		s.workers.Go(func() { s.run(a, game) })
-	} else if a.request != requestID || a.game != gameID || a.autoSave != autoSave {
+	} else if a.device != device || a.request != requestID || a.game != gameID || a.autoSave != autoSave {
 		s.mu.Unlock()
 		return "", runner.ErrBusy
 	}
@@ -130,13 +138,17 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 // The HTTP request ends before the game starts. Only the supervisor owns
 // the lifetime of the generation and its independent launch deadline.
 func (s *Supervisor) run(a *attempt, game runner.Game) {
-	g, err := s.provision(s.ctx, game, a.autoSave)
+	provision := s.provision
+	if a.device != s.device {
+		provision = s.members[a.device]
+	}
+	g, err := provision(s.ctx, game, a.autoSave)
 	if err == nil {
 		a.generation = g
 		if l, ok := g.reservation.(*trial.Lease); ok && s.historyDir != "" {
-			l.HandedOff = func() { s.record(s.device, a.game) }
+			l.HandedOff = func() { s.record(a.device, a.game) }
 		}
-		a.id, err = g.Prepare(s.device, a.request, game)
+		a.id, err = g.Prepare(a.device, a.request, game)
 	}
 	a.err = err
 	close(a.started)
@@ -157,7 +169,7 @@ func (s *Supervisor) Cancel(device, id string) {
 	s.mu.Lock()
 	a := s.active
 	s.mu.Unlock()
-	if a == nil || device != s.device || id == "" {
+	if a == nil || device != a.device || id == "" {
 		return
 	}
 	select {

@@ -15,9 +15,9 @@ Check that its UID matches the supervisor unit before starting.
 It can read the games directory and its own mode 0600 credentials under
 `/etc/iglo-direct`. It cannot read the host configuration or profiles.
 
-The catalog authenticates one TV. The Pi keeps its own new token and
+The catalog authenticates each device separately. The Pi keeps its own new token and
 pinned certificate under `/var/lib/iglo-home/direct-games`, mode 0600.
-The HTTPS service checks the Pi address before TLS. The supervisor uses
+The HTTPS service checks the peer address before TLS. The supervisor uses
 a mode 0600 local socket at `/run/iglo-direct/broker.sock` and verifies
 peer credentials. A missing broker never authorizes a game.
 
@@ -36,19 +36,36 @@ table present while any direct session exists. Do not flush live rules.
 
 Only the explicit `-direct-broker-socket` option enables this mode.
 The supervisor requires Linux on gaming and a root owned mode 0600
-`/var/lib/iglo-direct/config.json`. Its Device matches the TV entry
+`/var/lib/iglo-direct/config.json`. Its Device names the profile owner
 in devices.json. Run specifies the numeric paired ClientID, UID 1000,
 the immutable game ImageID, seed RunDir, persistent Profile, read only
 Library and the exact Runtime binds. Wolf specifies DockerSocket and
 the pinned Wolf ImageID. Never supply a preexisting container ID.
 
+With no `Devices` field, only the owner can play. To share the profile,
+set `Devices` to a list of one to four entries. For example, replace the
+sample IDs below with the actual paired IDs.
+
+```json
+{"Devices":[{"Name":"tv","ClientID":123},{"Name":"phone","ClientID":456}]}
+```
+
+Names must match `^[a-zA-Z0-9._~-]{1,128}$`. Use unique names and
+unique nonzero IDs. Include the owner with the same ID as `Run.ClientID`.
+Set every paired client's `app_state_folder` in the seed Wolf config to
+the owner's decimal ID. Wolf must report exactly these clients on that
+folder or the host stays offline. A launch checks the requesting client's
+runner and session. A session from another client spends the reservation.
+Only the requesting device can cancel or release it. Other members get
+`session_busy` while the profile is in use.
+
 The private seed is a fresh 32 digit lowercase hex directory in
 `/var/lib/iglo-direct`. It contains the trusted launcher, startup
 scripts, RetroArch defaults, three pinned cores and `state/cfg`.
 Use a fresh Wolf UUID and certificate. Pair this service once with the
-Pi using the explicit address. Verify exactly one client and one
+Pi using the explicit address. Verify the configured clients and one
 `Iglo game session` app. Stop the setup instance before accepting games.
-The permanent profile is `state/<numeric client>/Iglo game session`
+The permanent profile is `state/<owner ClientID>/Iglo game session`
 under the seed. The seed and client parent stay private to root.
 Only the private profile itself belongs to UID 1000. Place the
 [bindings](../scripts/lab/controllers) and emulator settings there.
@@ -82,13 +99,13 @@ the graphics path but cannot verify controller hotplug.
 ## Home and recent games
 
 A successful handoff writes opaque game IDs and play times into
-private files for the paired device. The supervisor owns `/var/lib/iglo-direct/history` with mode 0700
+one shared file under the owner name. The supervisor owns `/var/lib/iglo-direct/history` with mode 0700
 and atomic mode 0600 files. The authenticated endpoint
 `GET /api/gaming/tv/v1/recent` returns up to 20 available games. An
 unused or canceled reservation does not update history.
 
-The TV releases its specific launch after Moonlight exits. The supervisor
-checks the TV, reservation, Wolf identity, app, runner and session again.
+The launching device releases its own reservation after Moonlight exits. The supervisor
+checks the device, reservation, Wolf identity, app, runner and session again.
 It requests an orderly exit of the emulator as UID 1000 in only the
 matching container. A normal controller quit can finish concurrently.
 Do not force a second signal. Wait for save writes and complete teardown
