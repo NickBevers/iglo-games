@@ -67,7 +67,9 @@ class KeystoreTokenStore(
         }
     }
 
-    private fun clear(): Boolean = preferences.edit().remove(CIPHERTEXT).remove(IV).commit()
+    internal fun clear(): Boolean = synchronized(lock) {
+        preferences.edit().remove(CIPHERTEXT).remove(IV).commit()
+    }
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
 

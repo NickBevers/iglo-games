@@ -32,6 +32,22 @@ func TestSharedClients(t *testing.T) {
 }
 
 func TestPhoneReservation(t *testing.T) {
+	const tv = `{"client_id":"1","app_state_folder":"1"}`
+	const phone = `{"client_id":"12345","app_state_folder":"1"}`
+	for name, clients := range map[string]string{
+		"shared":         phone + "," + tv,
+		"own folder":     tv + `,{"client_id":"12345","app_state_folder":"12345"}`,
+		"unknown client": tv + "," + phone + `,{"client_id":"3","app_state_folder":"1"}`,
+		"missing client": phone,
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkPhoneReservation(t, clients, name == "shared")
+		})
+	}
+}
+
+func checkPhoneReservation(t *testing.T, clients string, valid bool) {
+	t.Helper()
 	r := testRun(t)
 	r.UID = uint32(os.Getuid())
 	if r.UID == 0 {
@@ -57,10 +73,12 @@ func TestPhoneReservation(t *testing.T) {
 	r.ContainerID = strings.Repeat("5", 64)
 	w := Wolf{DockerSocket: r.RunDir + "/docker.sock", ContainerID: strings.Repeat("8", 64), ImageID: "sha256:" + strings.Repeat("9", 64)}
 	var session atomic.Uint64
+	var queried atomic.Bool
 	wolf := func(resp http.ResponseWriter, q *http.Request) {
 		switch q.URL.Path {
 		case "/api/v1/clients":
-			fmt.Fprint(resp, `{"success":true,"clients":[{"client_id":"12345","app_state_folder":"1"},{"client_id":"1","app_state_folder":"1"}]}`)
+			queried.Store(true)
+			fmt.Fprintf(resp, `{"success":true,"clients":[%s]}`, clients)
 		case "/api/v1/apps":
 			fmt.Fprintf(resp, `{"success":true,"apps":[{"id":"42","title":"Iglo game session","runner":{"type":"docker","name":%q,"image":%q}}]}`, r.prefix(), esdeImage)
 		case "/api/v1/sessions":
@@ -108,6 +126,12 @@ func TestPhoneReservation(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() { result <- w.Supervise(ctx, l) }()
+	if !valid {
+		if l.Ready(ctx, id) || <-result != runner.ErrHost || !queried.Load() || ctx.Err() != nil {
+			t.Fatal("bad client list did not keep host offline")
+		}
+		return
+	}
 	if !l.Ready(ctx, id) {
 		t.Fatal("shared host offline")
 	}

@@ -10,10 +10,12 @@ import java.net.URI
 class Setup private constructor(
     val url: String,
     val fingerprint: String,
-    internal val token: String,
+    private val token: String,
     val moonlightUuid: String,
     val moonlightAppId: String?,
 ) {
+    internal fun authorizationHeader() = "Bearer $token"
+
     internal fun encode(): String = JSONObject()
         .put("v", 1)
         .put("url", url)
@@ -49,7 +51,14 @@ class Setup private constructor(
 class SettingsStore(context: Context) {
     private val store = KeystoreTokenStore(context)
 
-    fun read(): Setup? = store.read()?.let(Setup::parse)
+    fun read(): Setup? = store.read()?.let {
+        try {
+            Setup.parse(it)
+        } catch (_: IllegalArgumentException) {
+            store.clear()
+            null
+        }
+    }
 
     fun testAndSave(setup: Setup) {
         GamesClient(setup).systems()
