@@ -35,10 +35,16 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	selection := runner.Game(*rom)
 	var err error
+	var control *trial.Control
 	if *claim != "" {
 		request, cancel := context.WithTimeout(ctx, 30*time.Second)
-		selection, c.AutoSave, err = trial.ReceiveLaunch(request, *claim, c.Library)
+		selection, c.Checkpoint, control, err = trial.ReceiveControl(request, *claim, c.Library)
 		cancel()
+		if control != nil {
+			c.AutoSave = true
+			c.OnSession = control.OnSession
+			go control.Serve(ctx)
+		}
 	}
 	if err == nil {
 		if c.Cores != "" {
@@ -47,9 +53,12 @@ func main() {
 			err = c.Run(ctx, runner.GBA(selection))
 		}
 	}
+	if control != nil {
+		control.Close()
+	}
 	stop()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "Game launch failed.")
 		os.Exit(1)
 	}
 }

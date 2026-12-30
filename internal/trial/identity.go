@@ -180,13 +180,17 @@ func (r Run) Exited(ctx context.Context, socket string) bool {
 // ServeRun accepts one caller on the matching reservation socket. A failed
 // identity check spends the listener. It never gives another peer a turn.
 func (l *Listener) ServeRun(ctx context.Context, r Run, socket string, consume func() (runner.Game, bool)) error {
+	return l.serveRun(ctx, r, socket, consume, nil)
+}
+
+func (l *Listener) serveRun(ctx context.Context, r Run, socket string, consume func() (runner.Game, bool), lease *Lease) error {
 	if !r.valid() || l.socket.Addr().String() != r.RunDir+"/claim/launch.sock" {
 		l.Close()
 		return runner.ErrHost
 	}
 	ctx, cancel := context.WithDeadline(ctx, r.Expires)
 	defer cancel()
-	return l.serveGame(ctx, r.Library, r.AutoSave, func(ctx context.Context, conn *net.UnixConn) bool {
+	return l.handoff(ctx, r.Library, r.AutoSave, func(ctx context.Context, conn *net.UnixConn) bool {
 		return r.attest(ctx, conn, socket)
-	}, consume)
+	}, consume, lease)
 }

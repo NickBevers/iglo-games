@@ -5,12 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"sync/atomic"
+
+	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
 const base = "/api/gaming/tv/v1"
@@ -110,11 +111,17 @@ var requestID = regexp.MustCompile("^[a-zA-Z0-9._~-]{1,128}$")
 
 func (s *Service) prepare(w http.ResponseWriter, r *http.Request) {
 	var req request
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-	d.DisallowUnknownFields()
-	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || req.Game == "" || !requestID.MatchString(req.ID) {
+	fields := map[string]any{"game_id": &req.Game, "request_id": &req.ID, "auto_save": &req.AutoSave, "checkpoint_id": &req.Checkpoint}
+	if !body(w, r, false, fields) || req.Game == "" || !requestID.MatchString(req.ID) || fields["checkpoint_id"] == nil && (!req.AutoSave || !trial.ValidCheckpoint(req.Checkpoint)) {
 		fail(w, 400, "invalid_request")
 		return
+	}
+	if req.Checkpoint != "" {
+		h, ok := s.host.(*trialBackend)
+		if !ok || h.broker == nil {
+			fail(w, 422, "checkpoints_unavailable")
+			return
+		}
 	}
 	var out launch
 	var code string
@@ -128,16 +135,9 @@ func (s *Service) prepare(w http.ResponseWriter, r *http.Request) {
 			out, code = s.host.prepare(r.Context(), s.device(r), req)
 		}
 	}
-	switch code {
-	case "":
-		reply(w, 200, out)
-	case "session_busy":
-		fail(w, 409, code)
-	case "game_missing":
-		fail(w, 404, code)
-	case "unsupported_console", "core_missing":
-		fail(w, 422, code)
-	default:
-		fail(w, 503, "host_offline")
+	if code != "" {
+		launchError(w, code)
+		return
 	}
+	reply(w, 200, out)
 }

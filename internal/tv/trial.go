@@ -33,7 +33,7 @@ func NewTrial(c *Catalog, tokens map[string]string, lease *trial.Lease) (*Servic
 // LaunchBroker keeps local paths and game selection on the host. The
 // authenticated catalog supplies the device name from its token map.
 type LaunchBroker interface {
-	Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool) (string, error)
+	Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool, checkpointID ...string) (string, error)
 	CancelContext(ctx context.Context, device, reservation string) error
 }
 
@@ -52,6 +52,7 @@ func NewBrokered(c *Catalog, tokens map[string]string, client LaunchBroker) (*Se
 		return nil, err
 	}
 	s.host = &trialBackend{catalog: &s.catalog, broker: client}
+	s.checkpointRoutes(client)
 	if source, ok := client.(recentBroker); ok {
 		s.mux.HandleFunc("GET "+base+"/recent", s.recent(source))
 	}
@@ -83,7 +84,14 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 	}
 	var id string
 	if h.broker != nil {
-		id, err = h.broker.Prepare(ctx, device, req.ID, req.Game, req.AutoSave)
+		if req.AutoSave && selected.CoreFile() == "" {
+			return launch{}, "checkpoints_unavailable"
+		}
+		var boot []string
+		if req.Checkpoint != "" {
+			boot = []string{req.Checkpoint}
+		}
+		id, err = h.broker.Prepare(ctx, device, req.ID, req.Game, req.AutoSave, boot...)
 	} else {
 		if req.AutoSave {
 			return launch{}, "unsupported_console"
@@ -99,14 +107,10 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 	switch {
 	case err == nil:
 		return launch{id, "Iglo game session"}, ""
-	case errors.Is(err, runner.ErrBusy):
-		return launch{}, "session_busy"
-	case errors.Is(err, runner.ErrMissing):
-		return launch{}, "game_missing"
 	case errors.Is(err, runner.ErrCore):
 		return launch{}, "core_missing"
 	default:
-		return launch{}, "host_offline"
+		return launch{}, checkpointCode(err)
 	}
 }
 

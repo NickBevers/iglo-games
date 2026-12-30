@@ -266,6 +266,9 @@ func (w Wolf) finish(ctx context.Context, l *Lease, r Run, app string) error {
 			return runner.ErrHost
 		}
 		if c.stopped() {
+			l.mu.Lock()
+			l.disconnect()
+			l.mu.Unlock()
 			break
 		}
 		if !releaseDeadline.IsZero() && time.Now().After(releaseDeadline) {

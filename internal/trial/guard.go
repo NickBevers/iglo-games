@@ -62,6 +62,7 @@ func (l *Lease) clear() error {
 	if os.Remove(filepath.Join(dir, generation)) != nil || os.Remove(dir) != nil {
 		return runner.ErrHost
 	}
+	l.disconnect()
 	l.retired = true
 	return nil
 }

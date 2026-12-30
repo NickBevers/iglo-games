@@ -82,7 +82,7 @@ func newHost(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, 
 		}
 	}
 	f := factory{seed, wolf, direct, device}
-	return &Supervisor{historyDir: history, ledger: ledger, ctx: ctx, device: device, selectGame: c.Selection, provision: f.provision, used: map[string]bool{}}, nil
+	return &Supervisor{profile: seed.Profile, cores: seed.RunDir + "/cores", historyDir: history, ledger: ledger, ctx: ctx, device: device, selectGame: c.Selection, provision: f.provision, used: map[string]bool{}}, nil
 }
 
 // The trusted Wolf configuration is provisioned offline. Replace only

@@ -21,7 +21,7 @@ type fakeHost struct {
 	cancel  func(string, string)
 }
 
-func (h fakeHost) Prepare(ctx context.Context, d, r, g string, autoSave bool) (string, error) {
+func (h fakeHost) Prepare(ctx context.Context, d, r, g string, autoSave bool, checkpointID ...string) (string, error) {
 	return h.prepare(ctx, d, r, g, autoSave)
 }
 
