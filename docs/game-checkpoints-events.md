@@ -13,7 +13,8 @@ Goal: a controller chord during a game opens a menu inside the stream to save a 
 2. Auto ring: keep the last 10 minute checkpoints and one per hour for a day. Manual ones stay until deleted, at most 50 per game.
 3. Routes: `GET /games/{id}/checkpoints`, `POST /launches/{id}/checkpoints` (save now, optional name), `POST /launches/{id}/checkpoint-load` (load into the running game), `DELETE /games/{id}/checkpoints/{cid}`, and an optional `checkpoint_id` on `POST /launches`.
 4. Pause and resume: `POST /launches/{id}/pause` sends RetroArch's pause command, so the game waits while the menu is open.
-5. Safety: never touch the `.srm`. Back up slot 0 before every load. Refuse a checkpoint from another core version.
+5. Safety: the runner never writes the `.srm`. Back up slot 0 before every load. Refuse a checkpoint from another core version.
+   Decided 2026-12-30: a load also brings back the in-game save from that checkpoint, so the game and its save always match. RetroArch writes that save to the `.srm` on quit. `block_sram_overwrite` stays off. Before every load the runner copies the `.srm`. A load during play also saves an auto checkpoint of the current state first.
 
 ## Part 2: the in-game menu (iglo-games, on the Gaming host)
 Moonlight owns the TV screen while a game runs, so Iglo Home can't draw on top of it. The goal is a menu that opens without closing the stream, so Resume is instant.
@@ -37,7 +38,7 @@ Scope: Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). Other gam
 ## Checks
 16. Go tests: store, ring cleanup, save, load, pause, a missing file, a core mismatch, event preview and apply, a duplicate, a running session and restore.
 17. iglo-home tests: chord detection with a fake clock, the menu on the image display, and a fake catalog for every route.
-18. Live run on the TV: chord, save named, load it, resume, quit. Then check the `.srm` is untouched.
+18. Live run on the TV: chord, save named, load it, resume, quit. Then check the runner did not write the `.srm`, and that the copy made before the load is there.
 19. Events live run on a copy of the save first. Then on the real save only with your go.
 20. Astra 6.3 builds, Opus reviews. PRs per repo. Deploy only on your go.
 
