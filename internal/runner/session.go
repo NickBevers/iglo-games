@@ -161,10 +161,37 @@ func (s *Session) waitStatus(ctx context.Context, want string) error {
 	}
 }
 
+func (s *Session) List(ctx context.Context) ([]checkpoint.Entry, error) {
+	return operate(s, ctx, 10*time.Second, func(context.Context) ([]checkpoint.Entry, error) { return s.store.List(s.game) })
+}
+
+// Only the runner gives this context to the menu. Both callers can hold
+// a pause. The last one to release it resumes the game.
+type menuKey struct{}
+
 func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
-	return operate(s, ctx, 3*time.Second, func(ctx context.Context) (bool, error) {
+	return s.setPaused(ctx, pause, false)
+}
+
+// Resume lets the player release both pauses from the menu.
+func (s *Session) Resume(ctx context.Context) error {
+	_, err := s.setPaused(ctx, false, true)
+	return err
+}
+
+func (s *Session) setPaused(ctx context.Context, pause, resume bool) (bool, error) {
+	menu, _ := ctx.Value(menuKey{}).(bool)
+	timeout := 3 * time.Second
+	if menu {
+		timeout = 20 * time.Second
+	}
+	return operate(s, ctx, timeout, func(ctx context.Context) (bool, error) {
+		owner, other := &s.tvPaused, s.menuPaused
+		if menu {
+			owner, other = &s.menuPaused, s.tvPaused && !resume
+		}
 		want := playing
-		if pause {
+		if pause || other {
 			want = paused
 		}
 		got, err := s.status(ctx)
@@ -183,7 +210,11 @@ func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
 				return false, err
 			}
 		}
-		return pause, nil
+		if menu && resume {
+			s.tvPaused = false
+		}
+		*owner = pause
+		return want == paused, nil
 	})
 }
 

@@ -34,6 +34,7 @@ type Config struct {
 	Checkpoint                  string
 	Save                        string
 	OnSession                   func(*Session)
+	Menu                        func(context.Context, *Session, context.CancelFunc)
 	timing                      sessionTiming
 }
 

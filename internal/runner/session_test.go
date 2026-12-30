@@ -88,9 +88,15 @@ func fakeRetroArch(mode string) {
 				must(os.WriteFile(path+".pending", []byte(fmt.Sprint(saves)), 0600))
 				must(os.Rename(path+".pending", path))
 			}
-			publish(slot + suffix)
 			if mode == "two" {
-				publish("saves/" + filepath.Base(slot) + suffix)
+				// Make both candidates visible in the same directory rename.
+				must(os.MkdirAll("pending/core", 0700))
+				name := filepath.Base(slot) + suffix
+				publish("pending/" + name)
+				publish("pending/core/" + name)
+				must(os.Rename("pending", "saves/pair"))
+			} else {
+				publish(slot + suffix)
 			}
 		case "LOAD_STATE_SLOT 1000":
 			fmt.Print("LOAD_STATE_")
@@ -677,4 +683,75 @@ func TestReservedCleanupFailure(t *testing.T) {
 	check(t, os.Mkdir(path, 0700))
 	check(t, os.WriteFile(path+"/keep", nil, 0600))
 	stop()
+}
+
+func TestMenuAndTVPause(t *testing.T) {
+	for _, mode := range []string{"play", "event"} {
+		t.Run(mode, func(t *testing.T) {
+			c := fakeConfig(t, mode)
+			if mode == "event" {
+				c.Save = mode
+				check(t, os.MkdirAll(c.Profile+"/event-saves/mGBA", 0700))
+				check(t, os.WriteFile(c.Profile+"/event-saves/mGBA/"+testStem+".srm", []byte("battery"), 0600))
+			}
+			opened := make(chan context.Context, 1)
+			c.Menu = func(ctx context.Context, _ *Session, _ context.CancelFunc) { opened <- ctx }
+			s, stop := startSession(t, c)
+			defer stop()
+			menu := <-opened
+			tv := t.Context()
+			pause := func(ctx context.Context, on, want bool) {
+				t.Helper()
+				got, err := s.SetPaused(ctx, on)
+				check(t, err)
+				if got != want {
+					t.Fatal(got)
+				}
+			}
+			pause(menu, true, true)
+			e, err := s.Save(menu, "test")
+			check(t, err)
+			pause(tv, true, true)
+			check(t, s.Load(tv, e.ID))
+			pause(menu, false, true)
+			pause(menu, true, true)
+			pause(tv, false, true)
+			pause(tv, true, true)
+			check(t, s.Load(menu, e.ID))
+			entries, err := s.List(menu)
+			check(t, err)
+			if len(entries) != 2 || entries[0].Kind != checkpoint.Undo || entries[1].ID != e.ID {
+				t.Fatal(entries)
+			}
+			check(t, s.Resume(menu))
+			pause(menu, false, false)
+			pause(tv, true, true)
+			pause(menu, true, true)
+			check(t, s.Resume(menu))
+			pause(menu, false, false)
+		})
+	}
+}
+
+func TestMenuPanic(t *testing.T) {
+	c := fakeConfig(t, "play")
+	started := make(chan struct{})
+	c.Menu = func(ctx context.Context, s *Session, _ context.CancelFunc) {
+		if _, err := s.SetPaused(ctx, true); err != nil {
+			t.Error(err)
+		}
+		close(started)
+		panic("menu")
+	}
+	s, stop := startSession(t, c)
+	defer stop()
+	<-started
+	for {
+		got, err := s.SetPaused(t.Context(), false)
+		check(t, err)
+		if !got && s.life.Err() == nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
 }

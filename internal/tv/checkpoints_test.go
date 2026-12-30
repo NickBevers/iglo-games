@@ -15,9 +15,9 @@ import (
 
 type checkpointClient struct {
 	fakeBroker
-	entries   []broker.Checkpoint
-	name, cid string
-	paused    bool
+	entries      []broker.Checkpoint
+	name, cid    string
+	paused, menu bool
 }
 
 func (c *checkpointClient) Checkpoints(_ context.Context, d, g string) ([]broker.Checkpoint, error) {
@@ -36,9 +36,9 @@ func (c *checkpointClient) LoadCheckpoint(_ context.Context, d, l, id string) er
 	c.device, c.id, c.cid = d, l, id
 	return c.err
 }
-func (c *checkpointClient) Pause(_ context.Context, d, l string, p bool) error {
+func (c *checkpointClient) Pause(_ context.Context, d, l string, p bool) (bool, error) {
 	c.device, c.id, c.paused = d, l, p
-	return c.err
+	return p || c.menu, c.err
 }
 
 func TestCheckpointRoutes(t *testing.T) {
@@ -94,6 +94,9 @@ func TestCheckpointRoutes(t *testing.T) {
 		t.Fatal("default pause")
 	}
 	check("POST", pause, `{"paused":false}`, 200, `{"paused":false}`)
+	b.menu = true
+	check("POST", pause, `{"paused":false}`, 200, `{"paused":true}`)
+	b.menu = false
 	if b.paused {
 		t.Fatal("resume")
 	}

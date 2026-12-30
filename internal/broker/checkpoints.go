@@ -37,7 +37,7 @@ type controls interface {
 	DeleteCheckpoint(device, game, id string) error
 	SaveCheckpoint(ctx context.Context, device, launch, name string) (Checkpoint, error)
 	LoadCheckpoint(ctx context.Context, device, launch, id string) error
-	Pause(ctx context.Context, device, launch string, paused bool) error
+	Pause(ctx context.Context, device, launch string, paused bool) (bool, error)
 }
 
 type variantControls interface {
@@ -135,7 +135,7 @@ func checkpointReply(ctx context.Context, h Handler, f []string) string {
 		if len(f) != 4 || !reservation.MatchString(id) || f[3] != "true" && f[3] != "false" {
 			return "invalid_request"
 		}
-		err = host.Pause(ctx, device, id, f[3] == "true")
+		value, err = host.Pause(ctx, device, id, f[3] == "true")
 	case "save":
 		if !reservation.MatchString(id) {
 			return "invalid_request"
@@ -191,7 +191,7 @@ func (c *Client) control(ctx context.Context, verb, device, id, arg string, out 
 		request += " event"
 	}
 	reply := c.call(ctx, request)
-	if out == nil && reply == "ok" {
+	if (out == nil || verb == "pause") && reply == "ok" {
 		return nil
 	}
 	if body, ok := strings.CutPrefix(reply, "ok "); ok && out != nil && json.Unmarshal([]byte(body), out) == nil {
@@ -227,8 +227,9 @@ func (c *Client) LoadCheckpoint(ctx context.Context, device, launch, id string) 
 	return c.control(ctx, "load", device, launch, id, nil)
 }
 
-func (c *Client) Pause(ctx context.Context, device, launch string, paused bool) error {
-	return c.control(ctx, "pause", device, launch, strconv.FormatBool(paused), nil)
+func (c *Client) Pause(ctx context.Context, device, launch string, paused bool) (bool, error) {
+	err := c.control(ctx, "pause", device, launch, strconv.FormatBool(paused), &paused)
+	return paused, err
 }
 
 func (c *Client) CheckpointsFor(ctx context.Context, device, game, save string) ([]Checkpoint, error) {

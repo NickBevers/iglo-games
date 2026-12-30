@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -21,6 +22,9 @@ savestate_auto_save = "false"
 savestate_auto_load = "false"
 pause_nonactive = "false"
 input_pause_toggle = "nul"
+input_pause_toggle_btn = "nul"
+input_pause_toggle_axis = "nul"
+input_pause_toggle_mbtn = "nul"
 `
 
 // The direct host's RetroArch v1.22.2 only saves to the current manual slot
@@ -65,6 +69,7 @@ type Session struct {
 	root                         *os.Root
 	game, core, stem, slot, tree string
 	pausedSinceLoad              bool
+	tvPaused, menuPaused         bool
 	loaded, firstBattery         bool
 	stateSize                    int64
 	logged                       map[string]bool
@@ -149,6 +154,9 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 				return
 			}
 		}
+		if c.Menu != nil {
+			go s.runMenu(context.WithValue(ctx, menuKey{}, true), c, stop)
+		}
 		s.serve()
 		finished <- nil
 	}()
@@ -215,4 +223,21 @@ func (s *Session) save(ctx context.Context, kind checkpoint.Kind, name string) (
 		return checkpoint.Entry{}, err
 	}
 	return s.store.Add(s.game, s.slot+suffix, kind, name, s.core, time.Now())
+}
+
+func (s *Session) runMenu(menu context.Context, c Config, stop context.CancelFunc) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("Game menu disabled. %q", fmt.Sprint(v))
+			for menu.Err() == nil {
+				if _, err := s.SetPaused(menu, false); err == nil {
+					return
+				}
+				if delay(menu, time.Second) != nil {
+					return
+				}
+			}
+		}
+	}()
+	c.Menu(menu, s, stop)
 }

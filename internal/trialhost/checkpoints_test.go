@@ -88,7 +88,7 @@ func TestCheckpointSupervisor(t *testing.T) {
 		if err := s.Wait(); err != nil {
 			t.Error(err)
 		}
-		if err := s.Pause(ctx, "tv", "id", true); err != trial.ErrLaunch {
+		if _, err := s.Pause(ctx, "tv", "id", true); err != trial.ErrLaunch {
 			t.Error("finished launch", err)
 		}
 	}()
@@ -108,14 +108,14 @@ func TestCheckpointSupervisor(t *testing.T) {
 		if err := s.LoadCheckpoint(ctx, d, id, old); err != trial.ErrLaunch {
 			t.Fatal(err)
 		}
-		if err := s.Pause(ctx, d, id, true); err != trial.ErrLaunch {
+		if _, err := s.Pause(ctx, d, id, true); err != trial.ErrLaunch {
 			t.Fatal(err)
 		}
 	}
 	if _, err := s.Prepare(ctx, "tv", "r", "game", true, old); err != runner.ErrBusy {
 		t.Fatal(err)
 	}
-	if err := s.Pause(ctx, "tv", "id", true); err != trial.ErrUnavailable {
+	if _, err := s.Pause(ctx, "tv", "id", true); err != trial.ErrUnavailable {
 		t.Fatal(err)
 	}
 	list, err := s.Checkpoints("tv", "game")

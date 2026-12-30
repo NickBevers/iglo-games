@@ -71,7 +71,7 @@ func TestControlSurvivesAdmission(t *testing.T) {
 	if err := c.Load(t.Context(), id); err != ErrUnavailable {
 		t.Fatal(err)
 	}
-	if err := c.Pause(t.Context(), false); err != ErrUnavailable {
+	if _, err := c.Pause(t.Context(), false); err != ErrUnavailable {
 		t.Fatal(err)
 	}
 	lease.Close()
@@ -111,7 +111,7 @@ func TestControlFailure(t *testing.T) {
 			t.Fatal(reply, err)
 		}
 		cancel()
-		if err := c.Pause(t.Context(), true); err != runner.ErrHost {
+		if _, err := c.Pause(t.Context(), true); err != runner.ErrHost {
 			t.Fatal("stream reused")
 		}
 		b.Close()
@@ -140,7 +140,7 @@ func TestControlOperations(t *testing.T) {
 	if err := c.Load(ctx, testCheckpoint); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Pause(ctx, true); err != nil {
+	if got, err := c.Pause(ctx, true); err != nil || !got {
 		t.Fatal(err)
 	}
 	if err := c.Load(ctx, testCheckpoint); err != runner.ErrBusy {
@@ -185,6 +185,8 @@ done
 	host, peer := newControl(a), newControl(b)
 	defer host.Close()
 	ready := make(chan struct{})
+	opened := make(chan context.Context, 1)
+	cfg.Menu = func(ctx context.Context, _ *runner.Session, _ context.CancelFunc) { opened <- ctx }
 	cfg.OnSession = func(s *runner.Session) { peer.OnSession(s); close(ready) }
 	go peer.Serve(ctx)
 	done := make(chan error, 1)
@@ -197,9 +199,19 @@ done
 		t.Fatal(ctx.Err())
 	}
 	for _, pause := range []bool{true, false} {
-		if err := host.Pause(ctx, pause); err != nil {
+		if _, err := host.Pause(ctx, pause); err != nil {
 			t.Fatal(err)
 		}
+	}
+	menu := <-opened
+	if _, err := peer.session.Load().SetPaused(menu, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := host.Pause(ctx, false); err != nil || !got {
+		t.Fatal(got, err)
+	}
+	if _, err := peer.session.Load().SetPaused(menu, false); err != nil {
+		t.Fatal(err)
 	}
 	id, err := host.Save(ctx, "Before")
 	if err != nil {
@@ -262,7 +274,7 @@ func TestControlLateReply(t *testing.T) {
 	}
 	short, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer stop()
-	if err := c.Pause(short, true); err != context.DeadlineExceeded {
+	if _, err := c.Pause(short, true); err != context.DeadlineExceeded {
 		t.Fatal(err)
 	}
 	go func() {
@@ -273,7 +285,7 @@ func TestControlLateReply(t *testing.T) {
 	}()
 	next, end := context.WithTimeout(t.Context(), time.Second)
 	defer end()
-	if err := c.Pause(next, false); err != nil {
+	if _, err := c.Pause(next, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -284,7 +296,7 @@ func TestControlRunnerTimeout(t *testing.T) {
 	c := newControl(a)
 	c.timeout = 25 * time.Millisecond
 	defer c.Close()
-	if err := c.Pause(t.Context(), true); err != runner.ErrHost {
+	if _, err := c.Pause(t.Context(), true); err != runner.ErrHost {
 		t.Fatal(err)
 	}
 	if _, err := b.Read(make([]byte, 1)); err != io.EOF {
