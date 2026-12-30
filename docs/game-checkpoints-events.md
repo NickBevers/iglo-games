@@ -21,6 +21,7 @@ Moonlight owns the TV screen while a game runs, so Iglo Home can't draw on top o
 
 6. Chord: hold Select and press R. RetroArch on the host catches it next to its other hotkeys, pauses the game and opens the menu.
 7. Menu in the stream (first choice): the runner on the Gaming host draws the menu inside the Wolf session, on top of the paused game. Moonlight keeps running and the menu arrives as part of the video. Spike first: check against Wolf facb8e0 whether a second window can join the game's compositor, or whether the runner should draw into RetroArch itself (a small patch next to `IGLO_CHECKPOINT_SAVE`, using its on-screen widgets).
+7a. Decided 2026-12-30: a layer-shell overlay window in the game's own Sway, drawn by the runner. RetroArch keeps its focus and stays paused. The runner reads the chord and holds the controller while the menu is open. GameCube is left out at first. A Docker test comes first, then one live session on a copied profile, with a separate go.
 8. The menu has the same look and words as Iglo Home: Resume, Save checkpoint (name from a short on-screen keyboard, or the time by default), Load checkpoint (name and time), Quit game. The catalog serves the list, so the menu and the TV screens stay the same.
 9. Fallback if the spike fails (this part is iglo-home): iglo-home catches the chord in `withMoonlight`, the Wolf session stays alive while Moonlight closes, Iglo Home shows the menu, then reconnects. Check if Wolf facb8e0 and Moonlight 6.2.0 allow that. Last resort: relaunch from the checkpoint saved at the chord, a few seconds of loading.
 10. The chord never reaches the game as a plain R press: a short hold is needed, and the menu ignores input for half a second after it opens.
@@ -29,10 +30,14 @@ Moonlight owns the TV screen while a game runs, so Iglo Home can't draw on top o
 Scope: Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). Other games are left out.
 11. Event list per game: `GET /games/{id}/events` lists the events that have a checked adapter for that game and save format. Files come from the `Pokémon Event Distributions` folder on the Games disk, read only.
 12. Apply: `POST /games/{id}/events/{eid}/preview` returns what changes and a digest. `POST .../apply` with that digest applies it. Both refuse while a session runs, through the admission lock.
+12a. Decided 2026-12-30: events never change the main save. The first apply copies it to an event save and changes only that copy. Both can be started from the TV. Each has its own save states and checkpoints, so an event can't reach the main save through a checkpoint.
 13. Every apply writes a backup first, and `GET /games/{id}/save-backups` plus a restore route undo it. It refuses a duplicate gift and an unknown save layout.
 14. Adapters: first wrap the Platinum Azure Flute. Emerald (Gen III) events like the Eon, Aurora, Mystic and Old Sea Map tickets need their own adapter. Check the save layout and the event format against a pinned pokeemerald commit and the pinned EventsGallery files before writing it.
-14a. Super Mario Advance 4: the e-Reader level cards. First check what the pinned mGBA core can do with e-Reader card dumps. If it scans them, an event is "scan this card in the running game", sent through the runner, and the game writes its own save. Only if not, write a save adapter. Card dumps go in the events folder on the Games disk.
-14b. Animal Crossing (GameCube): the e-Reader cards and items. Check what the Dolphin build we run supports for its e-Reader link first. Gifts that are passwords typed in game need nothing and are only listed as a tip. A save adapter for the GameCube memory card is the last option, checked against a pinned source.
+    Decided 2026-12-30: Aurora Ticket and Mystic Ticket first, from the English Emerald cards. The Eon Ticket and the Old Sea Map are left out for now.
+14a. Decided 2026-12-30: a save adapter for the US version, level cards only. The libretro mGBA core at 0756cfb0 can't scan cards. The text below is the original question.
+    Super Mario Advance 4: the e-Reader level cards. First check what the pinned mGBA core can do with e-Reader card dumps. If it scans them, an event is "scan this card in the running game", sent through the runner, and the game writes its own save. Only if not, write a save adapter. Card dumps go in the events folder on the Games disk.
+14b. Decided 2026-12-30: password tips only. The European game has no e-Reader terminal. The text below is the original question.
+    Animal Crossing (GameCube): the e-Reader cards and items. Check what the Dolphin build we run supports for its e-Reader link first. Gifts that are passwords typed in game need nothing and are only listed as a tip. A save adapter for the GameCube memory card is the last option, checked against a pinned source.
 15. TV screens (iglo-home, see its `docs/game-checkpoints-events.md`): a "Continue from" list when a game starts, and an Events entry on the game's page. Pick an event, see the preview, confirm, then a note that says where to collect it in game.
 
 ## Checks
@@ -46,4 +51,3 @@ Scope: Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). Other gam
 - Select + R as the chord, or another pair?
 - If neither the menu in the stream nor a kept session works, is a short reload on Resume acceptable?
 - Should Resume always save an auto checkpoint, so the last minute is never lost?
-- Which Emerald events do you want first?
