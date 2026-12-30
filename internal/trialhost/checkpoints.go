@@ -52,6 +52,9 @@ func (s *Supervisor) version(game runner.Game) (string, error) {
 }
 
 func publicCheckpoint(e checkpoint.Entry, core string) broker.Checkpoint {
+	if e.Kind == checkpoint.Undo {
+		e.Kind = checkpoint.Auto
+	}
 	return broker.Checkpoint{ID: e.ID, Name: e.Name, Kind: e.Kind, Created: e.Created.UTC(), Compatible: e.Core == core}
 }
 

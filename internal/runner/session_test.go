@@ -92,13 +92,16 @@ func fakeRetroArch(mode string) {
 			if mode == "two" {
 				publish("saves/" + filepath.Base(slot) + suffix)
 			}
-		case "LOAD_STATE_SLOT 999":
+		case "LOAD_STATE_SLOT 1000":
 			fmt.Print("LOAD_STATE_")
 			time.Sleep(time.Millisecond)
-			fmt.Print("SLOT 999")
-			state, err := os.ReadFile(slot + "999")
+			battery := tree + "/" + testStem + ".srm"
+			must(os.WriteFile(battery, nil, 0600))
+			fmt.Print("SLOT 1000")
+			time.Sleep(10 * time.Millisecond)
+			state, err := os.ReadFile(slot + "1000")
 			must(err)
-			must(os.WriteFile(tree+"/"+testStem+".srm", state, 0600))
+			must(os.WriteFile(battery, state, 0600))
 		default:
 			panic(scanner.Text())
 		}
@@ -161,6 +164,7 @@ func testSessionLoad(t *testing.T, mode string) {
 	slot := c.Profile + strings.Replace(testSlot, "/saves/", "/"+c.saveTree()+"/", 1)
 	check(t, os.MkdirAll(filepath.Dir(slot), 0700))
 	check(t, os.WriteFile(slot, []byte("original"), 0600))
+	check(t, os.WriteFile(slot+"999", []byte("player"), 0600))
 	srm := c.Profile + "/" + c.saveTree() + "/" + testStem + ".srm"
 	check(t, os.WriteFile(srm, []byte("battery"), 0600))
 	s, stop := startSession(t, c)
@@ -175,17 +179,18 @@ func testSessionLoad(t *testing.T, mode string) {
 		// The fake acknowledges the command before writing battery memory.
 		_, err = s.SetPaused(ctx, false)
 		check(t, err)
-		wantBytes(t, slot+"999", "1")
+		wantBytes(t, slot+"1000", "1")
 		wantBytes(t, slot, "original")
 	}
 	list, err := s.store.List(s.game)
 	check(t, err)
-	if len(list) != 2 || list[0].Kind != checkpoint.Auto {
+	if len(list) != 7 || list[0].Kind != checkpoint.Undo {
 		t.Fatal(list)
 	}
 	dir := c.Profile + "/checkpoints/" + s.game + "/"
-	wantBytes(t, dir+list[0].ID+".state", "2")
+	wantBytes(t, dir+list[0].ID+".state", "7")
 	stop()
+	wantBytes(t, slot+"999", "player")
 	wantBytes(t, slot, "original")
 	wantBytes(t, srm, "1")
 	if mode == "event" {
@@ -214,7 +219,7 @@ func TestSessionBoot(t *testing.T) {
 	s, stop = startSession(t, c)
 	_, err = s.SetPaused(t.Context(), true)
 	check(t, err)
-	slot := c.Profile + testSlot + "999"
+	slot := c.Profile + testSlot + "1000"
 	wantBytes(t, slot, "1")
 	list, err := s.store.List(s.game)
 	check(t, err)
@@ -293,7 +298,7 @@ func TestSessionTicks(t *testing.T) {
 	}
 }
 
-func TestSessionLoadOldestAuto(t *testing.T) {
+func TestSessionLoadOldestUndo(t *testing.T) {
 	c := fakeConfig(t, "play")
 	s, stop := startSession(t, c)
 	defer stop()
@@ -302,14 +307,14 @@ func TestSessionLoadOldestAuto(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Hour)
 	var oldest string
 	for i := range 10 {
-		e, err := s.store.Add(s.game, source, checkpoint.Auto, "", s.core, now.Add(time.Duration(i)))
+		e, err := s.store.Add(s.game, source, checkpoint.Undo, "", s.core, now.Add(time.Duration(i)))
 		check(t, err)
 		if i == 0 {
 			oldest = e.ID
 		}
 	}
 	check(t, s.Load(t.Context(), oldest))
-	wantBytes(t, c.Profile+testSlot+"999", "previous")
+	wantBytes(t, c.Profile+testSlot+"1000", "previous")
 	if _, err := s.store.Get(s.game, oldest, s.core); !errors.Is(err, checkpoint.ErrMissing) {
 		t.Fatal(err)
 	}
@@ -398,9 +403,10 @@ func TestBatteryUnsettled(t *testing.T) {
 	_, err = s.SetPaused(t.Context(), true)
 	check(t, err)
 	check(t, os.Truncate(path, 0))
-	if err := s.Load(t.Context(), e.ID); err == nil {
-		t.Fatal("loaded during truncate")
-	}
+	check(t, s.Load(t.Context(), e.ID))
+	_, err = s.SetPaused(t.Context(), true)
+	check(t, err)
+	check(t, os.Truncate(path, 0))
 	go func() { time.Sleep(10 * time.Millisecond); os.WriteFile(path, []byte("complete"), 0600) }()
 	check(t, s.Load(t.Context(), e.ID))
 	files, err := filepath.Glob(c.Profile + "/checkpoints/*/backups/*.srm")
@@ -459,7 +465,7 @@ func TestRunnerKilledDuringSession(t *testing.T) {
 	check(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_UN))
 	wantBytes(t, slot, "player")
 	wantBytes(t, battery, "1")
-	wantBytes(t, slot+"999", "1")
+	wantBytes(t, slot+"1000", "1")
 	s, stop := startSession(t, c)
 	list, err := s.store.List(s.game)
 	check(t, err)
@@ -467,10 +473,10 @@ func TestRunnerKilledDuringSession(t *testing.T) {
 		t.Fatal(list)
 	}
 	check(t, s.Load(ctx, list[0].ID))
-	wantBytes(t, slot+"999", "2")
+	wantBytes(t, slot+"1000", "2")
 	stop()
 	wantBytes(t, slot, "player")
-	if _, err := os.Stat(slot + "999"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(slot + "1000"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	dir := c.Profile + "/checkpoints/" + s.game + "/"
@@ -510,32 +516,80 @@ func TestSessionSpace(t *testing.T) {
 	wantBytes(t, c.Profile+testSlot+suffix, "1")
 }
 
-func TestUndoMinute(t *testing.T) {
+func TestRefuseLoadWithoutUndo(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	ctx := t.Context()
+	e, err := s.Save(ctx, "")
+	check(t, err)
+	check(t, s.Load(ctx, e.ID))
+	_, err = s.SetPaused(ctx, false)
+	check(t, err)
+	battery := c.Profile + "/saves/" + testStem + ".srm"
+	check(t, os.WriteFile(battery, []byte("current"), 0600))
+	// An invalid staging file prevents publication of the next undo.
+	path := c.Profile + testSlot + suffix
+	check(t, os.Remove(path))
+	check(t, os.Symlink(battery, path))
+	if err := s.Load(ctx, e.ID); err != checkpoint.ErrInvalid {
+		t.Fatal(err)
+	}
+	_, err = s.SetPaused(ctx, false)
+	check(t, err)
+	wantBytes(t, battery, "current")
+}
+
+func TestUndoWhilePaused(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	ctx := t.Context()
+	e, err := s.Save(ctx, "")
+	check(t, err)
+	for _, pause := range []bool{true, true, false, true, true} {
+		_, err = s.SetPaused(ctx, pause)
+		check(t, err)
+		if !pause {
+			continue
+		}
+		check(t, s.Load(ctx, e.ID))
+	}
+	list, err := s.store.List(s.game)
+	check(t, err)
+	if len(list) != 3 || list[0].Kind != checkpoint.Undo || list[1].Kind != checkpoint.Undo {
+		t.Fatal(list)
+	}
+}
+
+func TestNoLoadPreservesSlots(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	_, err := s.Save(t.Context(), "")
+	check(t, err)
+	slot := c.Profile + testSlot
+	for _, n := range []string{"999", "1000"} {
+		check(t, os.WriteFile(slot+n, []byte(n), 0600))
+	}
+	stop()
+	for _, n := range []string{"999", "1000"} {
+		wantBytes(t, slot+n, n)
+	}
+}
+
+func TestEmptyFirstBattery(t *testing.T) {
 	c := fakeConfig(t, "play")
 	s, stop := startSession(t, c)
 	defer stop()
 	e, err := s.Save(t.Context(), "")
 	check(t, err)
-	for range 3 {
-		check(t, s.Load(t.Context(), e.ID))
-	}
-	list, err := s.store.List(s.game)
-	check(t, err)
-	if len(list) != 2 {
-		t.Fatal(len(list))
-	}
-	_, err = operate(s, t.Context(), time.Second, func(context.Context) (bool, error) {
-		s.lastUndo = s.lastUndo.Add(-time.Minute)
-		return false, nil
-	})
-	check(t, err)
+	check(t, os.WriteFile(c.Profile+"/saves/"+testStem+".srm", nil, 0600))
 	check(t, s.Load(t.Context(), e.ID))
-	list, err = s.store.List(s.game)
+	files, err := os.ReadDir(c.Profile + "/checkpoints/" + s.game + "/backups")
 	check(t, err)
-	if len(list) != 3 || list[0].Kind != checkpoint.Auto {
-		t.Fatal(list)
+	if len(files) != 0 {
+		t.Fatal(files)
 	}
-
 }
 
 func TestBatteryRetention(t *testing.T) {
@@ -599,7 +653,7 @@ func TestReservedCleanupFailure(t *testing.T) {
 	check(t, s.Load(t.Context(), e.ID))
 	_, err = s.SetPaused(t.Context(), true)
 	check(t, err)
-	path := c.Profile + testSlot + "999"
+	path := c.Profile + testSlot + "1000"
 	check(t, os.Remove(path))
 	check(t, os.Mkdir(path, 0700))
 	check(t, os.WriteFile(path+"/keep", nil, 0600))

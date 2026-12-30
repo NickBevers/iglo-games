@@ -25,6 +25,7 @@ type Kind string
 
 const (
 	Auto   Kind = "auto"
+	Undo   Kind = "undo"
 	Manual Kind = "manual"
 )
 
@@ -168,7 +169,7 @@ func read(dir *os.Root, id string) (Entry, error) {
 	}
 	e, err := decode(data)
 	if err != nil || e.ID != id || e.Created.IsZero() ||
-		!validCore.MatchString(e.Core) || e.Kind != Auto && e.Kind != Manual {
+		!validCore.MatchString(e.Core) || e.Kind != Auto && e.Kind != Manual && e.Kind != Undo {
 		return Entry{}, ErrInvalid
 	}
 	if name, err := clean(e.Name); err != nil || name != e.Name {
@@ -302,7 +303,7 @@ func (s *Store) CopyState(game, id, core, destination string) error {
 
 func (s *Store) Add(game, source string, kind Kind, name, core string, now time.Time) (Entry, error) {
 	now = now.UTC()
-	if !validCore.MatchString(core) || kind != Manual && kind != Auto || now.IsZero() || now.Year() < 0 || now.Year() > 9999 {
+	if !validCore.MatchString(core) || kind != Manual && kind != Auto && kind != Undo || now.IsZero() || now.Year() < 0 || now.Year() > 9999 {
 		return Entry{}, ErrInvalid
 	}
 	name, err := clean(name)
@@ -354,6 +355,21 @@ func (s *Store) Add(game, source string, kind Kind, name, core string, now time.
 	}
 	if err := folder.Sync(); err != nil {
 		return Entry{}, err
+	}
+	if kind == Undo {
+		count := 1
+		for _, old := range entries {
+			if old.Kind != Undo {
+				continue
+			}
+			count++
+			if count > 10 {
+				if err := remove(dir, old.ID); err != nil {
+					return e, err
+				}
+			}
+		}
+		return e, folder.Sync()
 	}
 	if kind == Auto {
 		if err := prune(dir, entries, names, now); err != nil {

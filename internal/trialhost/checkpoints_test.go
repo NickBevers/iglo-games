@@ -134,3 +134,9 @@ func TestCheckpointSupervisor(t *testing.T) {
 		t.Fatal(list, err)
 	}
 }
+
+func TestPublicUndo(t *testing.T) {
+	if got := publicCheckpoint(checkpoint.Entry{Kind: "undo"}, ""); got.Kind != checkpoint.Auto {
+		t.Fatal(got)
+	}
+}

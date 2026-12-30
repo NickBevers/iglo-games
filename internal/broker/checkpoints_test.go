@@ -28,7 +28,7 @@ func (h *checkpointHost) Prepare(_ context.Context, _, _, _ string, auto bool, b
 	return reservationID, nil
 }
 func (h *checkpointHost) Checkpoints(d, g string) ([]Checkpoint, error) {
-	list := make([]Checkpoint, 84)
+	list := make([]Checkpoint, 94)
 	for i := range list {
 		list[i] = Checkpoint{ID: cid, Name: strings.Repeat("<", 40), Kind: checkpoint.Manual, Created: time.Now().UTC()}
 	}
@@ -70,7 +70,7 @@ func TestCheckpointPackets(t *testing.T) {
 	}
 	list := send("checkpoints tv " + game)
 	var entries []Checkpoint
-	if len(list) <= maxReply || len(list) > maxListReply || json.Unmarshal([]byte(strings.TrimPrefix(list, "ok ")), &entries) != nil || len(entries) != 84 {
+	if len(list) <= maxReply || len(list) > maxListReply || json.Unmarshal([]byte(strings.TrimPrefix(list, "ok ")), &entries) != nil || len(entries) != 94 {
 		t.Fatal("list truncated")
 	}
 	name := strings.Repeat("雪", 40)

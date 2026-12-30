@@ -20,9 +20,9 @@ import (
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
-// Allow 50 manual entries, 10 recent saves and 24 hours.
+// Allow 50 manual entries, 10 recent saves, 24 hours and 10 undo saves.
 // Each name has at most 40 characters, each at most six JSON bytes.
-const maxListReply = 5 + (50+10+24)*(200+40*6)
+const maxListReply = 5 + (50+10+24+10)*(200+40*6)
 
 type Checkpoint struct {
 	ID         string          `json:"id"`

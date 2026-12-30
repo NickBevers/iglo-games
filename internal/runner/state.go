@@ -18,7 +18,8 @@ import (
 	"github.com/NickBevers/iglo-games/internal/checkpoint"
 )
 
-const reserved = "999"
+// RetroArch exposes slots 0 through 999 in the menu.
+const reserved = "1000"
 const suffix = ".iglo-auto"
 
 func (s *Session) candidates(ctx context.Context, name string) (map[string]os.FileInfo, error) {
@@ -125,7 +126,18 @@ func (s *Session) load(ctx context.Context, id string, boot bool) error {
 	if err := s.store.CheckLoad(s.game, id); err != nil {
 		return err
 	}
-	undo := !boot && time.Since(s.lastUndo) >= time.Minute
+	wasPaused := false
+	if !boot {
+		status, err := s.status(ctx)
+		if err != nil {
+			return err
+		}
+		if status == empty {
+			return ErrNoSession
+		}
+		wasPaused = status == paused
+	}
+	undo := !boot && !s.pausedSinceLoad
 	if undo || s.slot == "" {
 		if err := s.publish(ctx); err != nil {
 			return err
@@ -147,10 +159,9 @@ func (s *Session) load(ctx context.Context, id string, boot bool) error {
 	}
 	s.loaded = true
 	if undo {
-		if _, err := s.store.Add(s.game, s.slot+suffix, checkpoint.Auto, "", s.core, time.Now()); err != nil {
+		if _, err := s.store.Add(s.game, s.slot+suffix, checkpoint.Undo, "", s.core, time.Now()); err != nil {
 			return err
 		}
-		s.lastUndo = time.Now()
 	}
 	if err := s.store.CheckSpace(s.stateSize); err != nil {
 		return err
@@ -158,6 +169,7 @@ func (s *Session) load(ctx context.Context, id string, boot bool) error {
 	// command.c command_load_state_slot acknowledges the request only.
 	// tasks/task_save.c task_load_handler reads the file later.
 	_, err = s.reply(ctx, loaded)
+	s.pausedSinceLoad = err == nil && wasPaused
 	return err
 }
 
@@ -174,7 +186,7 @@ func (s *Session) removeReserved() {
 		return
 	}
 	if err := s.root.Remove(s.slot + reserved); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Print("Could not remove RetroArch slot 999.")
+		log.Print("Could not remove RetroArch slot 1000.")
 	}
 }
 
@@ -213,7 +225,7 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 	}
 	var first, other []string
 	var newest string
-	nonempty := false
+
 	// ReadDir sorts timestamps across both groups.
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
@@ -232,18 +244,12 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 		if _, err := time.Parse(backupTime, stamp); err != nil {
 			continue
 		}
-		if !nonempty {
-			info, err := e.Info()
-			if err != nil {
-				return err
-			}
-			nonempty = info.Size() > 0
-		}
 		newest = dir + "/" + e.Name()
 		*group = append(*group, newest)
 	}
 	tmp := dir + "/.battery-" + rand.Text()
 	defer s.root.Remove(tmp)
+	var emptyFile os.FileInfo
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
 			if err := delay(ctx, 25*time.Millisecond); err != nil {
@@ -253,7 +259,18 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		equal, err := s.copyBattery(ctx, path, tmp, newest, nonempty)
+		info, err := s.root.Lstat(path)
+		if err == nil && info.Mode().IsRegular() && info.Size() == 0 {
+			if attempt == 0 {
+				emptyFile = info
+			}
+			if !unchanged(emptyFile, info) {
+				emptyFile = nil
+			}
+			continue
+		}
+		emptyFile = nil
+		equal, err := s.copyBattery(ctx, path, tmp, newest)
 		if errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist) {
 			s.root.Remove(tmp)
 			continue
@@ -289,11 +306,18 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 		}
 		return nil
 	}
+	if emptyFile != nil {
+		if !s.logged["empty battery"] {
+			log.Print("Skipping empty RetroArch battery save.")
+			s.logged["empty battery"] = true
+		}
+		return nil
+	}
 	return ErrBusy
 }
 
 // RetroArch truncates the live file before writing changed battery memory.
-func (s *Session) copyBattery(ctx context.Context, path, tmp, newest string, nonempty bool) (bool, error) {
+func (s *Session) copyBattery(ctx context.Context, path, tmp, newest string) (bool, error) {
 	const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	src, err := s.root.OpenFile(path, flags, 0)
 	if err != nil {
@@ -304,7 +328,7 @@ func (s *Session) copyBattery(ctx context.Context, path, tmp, newest string, non
 	if err != nil || !before.Mode().IsRegular() {
 		return false, checkpoint.ErrInvalid
 	}
-	if nonempty && before.Size() == 0 {
+	if before.Size() == 0 {
 		return false, ErrBusy
 	}
 	if err := s.store.CheckSpace(s.stateSize + before.Size()); err != nil {

@@ -131,7 +131,11 @@ func (s *Session) reply(ctx context.Context, command string) (string, error) {
 }
 
 func (s *Session) status(ctx context.Context) (string, error) {
-	return s.reply(ctx, "GET_STATUS")
+	status, err := s.reply(ctx, "GET_STATUS")
+	if status != paused {
+		s.pausedSinceLoad = false
+	}
+	return status, err
 }
 
 func delay(ctx context.Context, d time.Duration) error {
@@ -171,6 +175,7 @@ func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
 			return false, ErrNoSession
 		}
 		if got != want {
+			s.pausedSinceLoad = false
 			if err := s.send(ctx, "PAUSE_TOGGLE\n"); err != nil {
 				return false, err
 			}

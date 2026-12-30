@@ -62,7 +62,7 @@ type Session struct {
 	store                        *checkpoint.Store
 	root                         *os.Root
 	game, core, stem, slot, tree string
-	lastUndo                     time.Time
+	pausedSinceLoad              bool
 	loaded, firstBattery         bool
 	stateSize                    int64
 	logged                       map[string]bool
@@ -155,7 +155,9 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 	}
 	bootErr := <-finished
 	err = <-exited
-	s.removeReserved()
+	if s.loaded {
+		s.removeReserved()
+	}
 	if bootErr != nil {
 		return bootErr
 	}

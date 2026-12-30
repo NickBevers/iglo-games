@@ -156,7 +156,8 @@ func TestManualLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	add(t, s, Auto, start)
-	list(t, s, 51)
+	add(t, s, Undo, start)
+	list(t, s, 52)
 }
 
 func TestNames(t *testing.T) {
@@ -323,10 +324,24 @@ func TestCopySpace(t *testing.T) {
 	if _, err := s.Add(game, "source", Auto, "", core, start.Add(time.Minute)); err != ErrSpace {
 		t.Errorf("save %v", err)
 	}
-	if err := s.CopyState(game, e.ID, core, "slot999"); err != ErrSpace {
+	if err := s.CopyState(game, e.ID, core, "slot1000"); err != ErrSpace {
 		t.Fatal(err)
 	}
-	if _, err := s.root.Stat("slot999"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := s.root.Stat("slot1000"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
+	}
+}
+
+func TestUndoRetention(t *testing.T) {
+	s := setup(t)
+	for i := range 10 {
+		add(t, s, Auto, start.Add(time.Duration(i)))
+	}
+	for i := range 12 {
+		add(t, s, Undo, start.Add(time.Duration(i+1)*time.Hour))
+	}
+	entries := list(t, s, 20)
+	if entries[9].Created != start.Add(3*time.Hour) || entries[10].Kind != Auto {
+		t.Fatal(entries)
 	}
 }

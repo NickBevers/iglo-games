@@ -170,7 +170,7 @@ while read -r cmd; do
   mv saves/tmp "saves/Test Game.state.iglo-auto" ;;
  GET_STATUS) echo "GET_STATUS $status GBA" ;;
  PAUSE_TOGGLE) if [ "$status" = PLAYING ]; then status=PAUSED; else status=PLAYING; fi ;;
- "LOAD_STATE_SLOT 999") test -s "saves/Test Game.state999" || exit 1; echo "$cmd" ;;
+ "LOAD_STATE_SLOT 1000") test -s "saves/Test Game.state1000" || exit 1; echo "$cmd" ;;
  esac
 done
 `

@@ -13,9 +13,11 @@ Live controls require `auto_save`. Bodies are limited to 2048 bytes. Names allow
 
 The profile stores state and JSON under `checkpoints/<game>/<id>` with extensions `.state` and `.json`. A state can use up to 512 MiB. Each game keeps up to 50 manual saves, the latest 10 automatic saves and one per hour for a day.
 
-The runner reserves slot 999 for loads. It leaves slot 0 alone. RetroArch reads the file after it replies. The runner keeps it until the next load or emulator exit.
+During play the runner saves an undo checkpoint before each load. It skips this step only if the game has stayed paused since the last load. If the undo save fails, the runner refuses the load. Each game keeps its latest 10 undo checkpoints separately. The store records them as `undo`. The TV API reports them as `auto`. The main save and the event save have separate histories.
 
-Before loading, the runner copies the live `.srm` to `checkpoints/<game>/backups`. Only RetroArch writes the live file. The runner skips identical consecutive copies. It keeps the latest 50 first copies from sessions and the latest 10 other copies. If the file keeps changing during a copy, the load fails. During play the first load saves an automatic undo checkpoint. Further loads can add one once a minute.
+The runner reserves slot 1000 for loads. The RetroArch menu can reach slots 0 through 999. The runner leaves those slots alone. RetroArch reads the file after it replies. The runner keeps it until the next load or emulator exit. Sessions without a load leave slot 1000 alone.
+
+Before loading, the runner copies the live `.srm` to `checkpoints/<game>/backups`. Only RetroArch writes the live file. The runner skips identical consecutive copies. It keeps the latest 50 first copies from sessions and the latest 10 other copies. If the file keeps changing during a copy, the load fails. If the file stays empty through all retries, the runner logs it once per session and continues the load. It keeps all existing copies and stores no empty file.
 
 Saves, copies and loads must leave 2 GiB free on the profile file system plus the size of the last state. If space runs low, the runner logs the missed minute save once. Play continues.
 
