@@ -24,11 +24,11 @@ var (
 )
 
 type Store struct {
-	Profile, Game, Name string
-	Size                int
-	fault               func(string) error
-	chown               func(*os.File, int, int) error
-	syncBackup          func(*os.Root) error
+	Profile, Game, Name, Folder string
+	Size                        int
+	fault                       func(string) error
+	chown                       func(*os.File, int, int) error
+	syncBackup                  func(*os.Root) error
 }
 
 type Snapshot struct {
@@ -203,6 +203,13 @@ func readFile(d *os.Root, name string, size int, exact bool) (Snapshot, error) {
 	return Snapshot{Data: b, info: info}, nil
 }
 
+func (s Store) folder() string {
+	if s.Folder == "" {
+		return "nds"
+	}
+	return s.Folder
+}
+
 func (s Store) Read(event bool) (Snapshot, error) {
 	return s.snapshot(event, true)
 }
@@ -212,7 +219,7 @@ func (s Store) snapshot(event, exact bool) (Snapshot, error) {
 	if event {
 		tree = "event-saves"
 	}
-	d, err := s.dir(tree, "nds", nil)
+	d, err := s.dir(tree, s.folder(), nil)
 	var snap Snapshot
 	if err == nil {
 		defer d.Close()
@@ -231,7 +238,7 @@ func (s Store) Unchanged(old Snapshot) bool {
 }
 
 func (s Store) HasEvent() bool {
-	d, err := s.dir("event-saves", "nds", nil)
+	d, err := s.dir("event-saves", s.folder(), nil)
 	if err != nil {
 		return false
 	}
@@ -289,7 +296,7 @@ func (s Store) swap(original Snapshot, updated []byte, event bool) (err error) {
 		tree = "event-saves"
 		create = original.info
 	}
-	d, err := s.dir(tree, "nds", create)
+	d, err := s.dir(tree, s.folder(), create)
 	if err != nil {
 		return err
 	}
@@ -317,7 +324,7 @@ func (s Store) swap(original Snapshot, updated []byte, event bool) (err error) {
 	if err != nil || !os.SameFile(check.info, staged) || !bytes.Equal(check.Data, updated) {
 		return ErrChanged
 	}
-	if !s.current(d, tree, "nds") {
+	if !s.current(d, tree, s.folder()) {
 		return ErrChanged
 	}
 	first := event && !original.event

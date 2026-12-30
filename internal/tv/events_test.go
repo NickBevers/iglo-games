@@ -97,6 +97,8 @@ func TestEventRoutes(t *testing.T) {
 		b.err = tc.err
 		check("POST", preview, "", tc.status, `{"error":"`+tc.err.Error()+`"}`)
 	}
+	b.err = savefile.ErrUnsupported
+	check("POST", list+"/aurora-ticket/preview", "", 422, `{"error":"emerald_save_unsupported","message":"Check the event save, or the main save before a first import. Collect any gift, then save normally."}`)
 	b.err = nil
 	b.id = strings.Repeat("B", 26)
 	launch := `{"game_id":"` + game + `","request_id":"r","save":"event"}`
