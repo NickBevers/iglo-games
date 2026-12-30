@@ -62,7 +62,7 @@ func launchError(w http.ResponseWriter, code string) {
 		fail(w, 400, code)
 	case "save_missing", "event_missing", "backup_missing", "game_missing", "launch_missing", "checkpoint_missing":
 		fail(w, 404, code)
-	case "event_applied", "save_changed", "session_busy", "core_mismatch", "checkpoint_limit":
+	case "event_applied", "pc_full", "key_items_full", "gift_waiting", "save_first", "save_changed", "session_busy", "core_mismatch", "checkpoint_limit":
 		fail(w, 409, code)
 	case "save_unsupported", "events_unavailable", "unsupported_console", "core_missing", "checkpoints_unavailable":
 		fail(w, 422, code)

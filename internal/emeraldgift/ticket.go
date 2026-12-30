@@ -101,17 +101,11 @@ func (t ticket) apply(save, w []byte) ([]byte, error) {
 	if !ok {
 		return nil, ErrCard
 	}
-	s, err := current(save)
+	s, err := editable(save)
 	if err != nil {
 		return nil, err
 	}
-	trainer, items, flags := s.section(save, 0), s.section(save, 1), s.section(save, 2)
-	if le.Uint32(trainer[0xac:]) == 1 || bytes.IndexByte(trainer[0xee1:0xef1], 0xff) < 0 {
-		return nil, ErrGame
-	}
-	if trainer[9]&1 != 0 || le.Uint16(flags[0x139c-0xf80+2*0x87:]) != 0 {
-		return nil, ErrNormal
-	}
+	items, flags := s.section(save, 1), s.section(save, 2)
 	if flag(flags, t.received) || flag(flags, t.ship) || contains(items[0x498:0x848], t.item) {
 		return nil, ErrOwned
 	}
@@ -128,11 +122,7 @@ func (t ticket) apply(save, w []byte) ([]byte, error) {
 	copy(gift[0x56c:0x6e4], w[:0x178])
 	copy(gift[0x6f0:0x718], w[0x178:0x1a0])
 	copy(gift[0x8a8:0xc94], w[0x1a0:])
-	le.PutUint16(gift[0xff6:], checksum(4, gift))
-	if check, err := current(out); err != nil || check != s {
-		return nil, ErrDamaged
-	}
-	return out, nil
+	return s.finish(out, 4)
 }
 
 func Warnings(save []byte) []string {
@@ -148,4 +138,36 @@ func Warnings(save []byte) []string {
 		lines = append(lines, "Key Items is full. The card will wait until you have room.")
 	}
 	return lines
+}
+
+// Checked 2026-12-30 with pret/pokeemerald d2e25d26edb99e4341377c8c42af1c41e452a635.
+// ReceiveGiftItem, AddBagItem, global.h, constants/{items,flags}.h and
+// SouthernIsland_Interior/scripts.inc. Only bag quantities use the key.
+const ErrPocket Refusal = "Make room in Key Items first."
+
+func ApplyEon(save, _ []byte) ([]byte, error) {
+	const item, ship = 275, 0x8b3
+	s, err := editable(save)
+	if err != nil {
+		return nil, err
+	}
+	items, flags := s.section(save, 1), s.section(save, 2)
+	if flag(flags, ship) || contains(items[0x498:0x848], item) {
+		return nil, ErrOwned
+	}
+	if flag(flags, 0x1c8) || flag(flags, 0x1c9) {
+		return nil, ErrUsed
+	}
+	for i := 0x5d8; i < 0x650; i += 4 {
+		if le.Uint16(items[i:]) != 0 {
+			continue
+		}
+		out := bytes.Clone(save)
+		dst := s.section(out, 1)[i:]
+		le.PutUint16(dst, item)
+		le.PutUint16(dst[2:], le.Uint16(s.section(save, 0)[0xac:])^1)
+		enable(s.section(out, 2), ship)
+		return s.finish(out, 1, 2)
+	}
+	return nil, ErrPocket
 }
