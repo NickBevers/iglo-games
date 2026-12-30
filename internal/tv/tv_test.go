@@ -24,7 +24,11 @@ func fixture(t *testing.T) (*Service, *Catalog, string) {
 		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(name, []byte("fixture"), 0600); err != nil {
+		data := []byte("fixture")
+		if strings.HasPrefix(p, "covers/") {
+			data = fixturePNG(t, 2, 1)
+		}
+		if err := os.WriteFile(name, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,15 +70,15 @@ func TestCatalog(t *testing.T) {
 	}
 	w = call(s, "GET", "/games?q=POK%C3%89", tv2, "")
 	var p page
-	if json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Games) != 2 || strings.Contains(w.Body.String(), "USA") {
+	if json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Games) != 2 {
 		t.Fatal(w.Body)
 	}
 	id := p.Games[1].ID
-	if !p.Games[1].HasCover || p.Games[1].Title != "Pokémon" {
+	if !p.Games[1].HasCover || p.Games[1].Title != "Pokémon" || p.Games[1].FullTitle != "Pokémon (USA)" {
 		t.Fatal(p)
 	}
 	url := "/games/" + id + "/cover"
-	if w = call(s, "GET", url, tv1, ""); w.Body.String() != "fixture" || w.Header().Get("Content-Type") != "image/png" {
+	if w = call(s, "GET", url, tv1, ""); w.Body.String() != string(fixturePNG(t, 2, 1)) || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatal(w.Body)
 	}
 	name := filepath.Join(dir, c.byID[id].cover)

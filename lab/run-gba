@@ -1,0 +1,6 @@
+#!/bin/sh
+# One operator supplied lab fixture. Never substitute TV input here.
+exec /opt/iglo/iglo-games-gba \
+  -retroarch /usr/games/retroarch \
+  -core /home/retro/.config/retroarch/cores/mgba_libretro.so \
+  -profile /home/retro -library /library -rom 'roms/gba/Test Game.gba'

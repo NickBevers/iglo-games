@@ -1,13 +1,13 @@
 package tv
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -16,8 +16,8 @@ import (
 const base = "/api/gaming/tv/v1"
 
 type backend interface {
-	prepare(string, request) (launch, string)
-	cancel(string, string)
+	prepare(context.Context, string, request) (launch, string)
+	cancel(context.Context, string, string) error
 }
 type Service struct {
 	catalog atomic.Pointer[Catalog]
@@ -48,8 +48,9 @@ func New(c *Catalog, tokens map[string]string) (*Service, error) {
 	s.mux.HandleFunc("GET "+base+"/games/{id}/cover", s.cover)
 	s.mux.HandleFunc("POST "+base+"/launches", s.prepare)
 	s.mux.HandleFunc("DELETE "+base+"/launches/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if s.host != nil {
-			s.host.cancel(s.device(r), r.PathValue("id"))
+		if s.host != nil && s.host.cancel(r.Context(), s.device(r), r.PathValue("id")) != nil {
+			fail(w, 503, "host_offline")
+			return
 		}
 		w.WriteHeader(204)
 	})
@@ -96,19 +97,13 @@ func (s *Service) cover(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "cover_missing")
 		return
 	}
-	info, err := c.root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 10<<20 {
+	data, mime := c.coverData(r.Context(), name)
+	if data == nil {
 		fail(w, 404, "cover_missing")
 		return
 	}
-	f, err := c.root.Open(name)
-	if err != nil {
-		fail(w, 404, "cover_missing")
-		return
-	}
-	defer f.Close()
-	w.Header().Set("Content-Type", mimeTypes[strings.ToLower(path.Ext(name))])
-	io.CopyN(w, f, info.Size())
+	w.Header().Set("Content-Type", mime)
+	w.Write(data)
 }
 
 var requestID = regexp.MustCompile("^[a-zA-Z0-9._~-]{1,128}$")
@@ -121,13 +116,16 @@ func (s *Service) prepare(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_request")
 		return
 	}
-	_, code := s.catalog.Load().gba(req.Game)
 	var out launch
+	var code string
+	if _, model := s.host.(*launches); model || s.host == nil {
+		_, code = s.catalog.Load().gba(req.Game)
+	}
 	if code == "" {
 		if s.host == nil {
 			code = "host_offline"
 		} else {
-			out, code = s.host.prepare(s.device(r), req)
+			out, code = s.host.prepare(r.Context(), s.device(r), req)
 		}
 	}
 	switch code {

@@ -1,0 +1,238 @@
+diff --git a/command.c b/command.c
+index 791d510..06e83b9 100644
+--- a/command.c
++++ b/command.c
+@@ -738,6 +738,34 @@ bool command_show_osd_msg(command_t *cmd, const char* arg)
+ }
+ 
+ 
++#ifdef HAVE_STDIN_CMD
++/* Iglo checkpoints are only available over the emulator's inherited stdin. */
++bool command_iglo_checkpoint_save(command_t *cmd, const char *arg)
++{
++   char path[PATH_MAX_LENGTH];
++   static const char suffix[] = ".iglo-auto";
++   size_t len;
++
++   if (cmd->replier != stdin_command_reply || !string_is_equal(arg, "1"))
++      return false;
++#ifdef HAVE_CHEEVOS
++   if (rcheevos_hardcore_active())
++      return false;
++#endif
++#ifdef HAVE_NETWORKING
++   if (netplay_driver_ctl(RARCH_NETPLAY_CTL_IS_ENABLED, NULL))
++      return false;
++#endif
++   if (!runloop_get_savestate_path(path, sizeof(path), 0))
++      return false;
++   len = strlen(path);
++   if (len + sizeof(suffix) > sizeof(path))
++      return false;
++   memcpy(path + len, suffix, sizeof(suffix));
++   return content_save_iglo_checkpoint(path);
++}
++#endif
++
+ bool command_load_state_slot(command_t *cmd, const char *arg)
+ {
+    char state_path[PATH_MAX_LENGTH] = "";
+diff --git a/command.h b/command.h
+index 6fd2565..0fe16ad 100644
+--- a/command.h
++++ b/command.h
+@@ -427,6 +427,9 @@ bool command_get_status(command_t *cmd, const char* arg);
+ bool command_get_config_param(command_t *cmd, const char* arg);
+ bool command_show_osd_msg(command_t *cmd, const char* arg);
+ bool command_load_state_slot(command_t *cmd, const char* arg);
++#ifdef HAVE_STDIN_CMD
++bool command_iglo_checkpoint_save(command_t *cmd, const char *arg);
++#endif
+ bool command_play_replay_slot(command_t *cmd, const char* arg);
+ bool command_seek_replay(command_t *cmd, const char *arg);
+ bool command_save_savefiles(command_t *cmd, const char* arg);
+@@ -457,6 +460,9 @@ static const struct cmd_action_map action_map[] = {
+    { "WRITE_CORE_MEMORY",command_write_memory,     "<address> <byte1> <byte2> ..." },
+ 
+    { "LOAD_STATE_SLOT",command_load_state_slot, "<slot number>"},
++#ifdef HAVE_STDIN_CMD
++   { "IGLO_CHECKPOINT_SAVE", command_iglo_checkpoint_save, "1" },
++#endif
+    { "PLAY_REPLAY_SLOT",command_play_replay_slot, "<slot number>"},
+    { "SEEK_REPLAY",command_seek_replay, "<frame number>"},
+ 
+diff --git a/content.h b/content.h
+index 612bc4e..74b8355 100644
+--- a/content.h
++++ b/content.h
+@@ -56,6 +56,7 @@ bool content_save_state(const char *path, bool save_to_disk);
+ 
+ /* Save an automatic savestate to disk. */
+ bool content_auto_save_state(const char *path);
++bool content_save_iglo_checkpoint(const char *path);
+ 
+ /* Check a ram state write to disk. */
+ bool content_ram_state_pending(void);
+diff --git a/retroarch.c b/retroarch.c
+index b167283..719560d 100644
+--- a/retroarch.c
++++ b/retroarch.c
+@@ -6267,6 +6267,9 @@ static void retroarch_print_features(void)
+    frontend_driver_attach_console();
+ 
+    _len  = strlcpy(buf, "Features:\n", sizeof(buf));
++#if defined(HAVE_COMMAND) && defined(HAVE_STDIN_CMD)
++   _len += strlcpy(buf + _len, "Iglo checkpoint stdin v1\n", sizeof(buf) - _len);
++#endif
+ #ifdef HAVE_LIBRETRODB
+    _len += _PSUPP_BUF(buf, _len, SUPPORTS_LIBRETRODB,      "LibretroDB",      "LibretroDB support");
+ #endif
+diff --git a/tasks/task_save.c b/tasks/task_save.c
+index 343a7e2..0e65b61 100644
+--- a/tasks/task_save.c
++++ b/tasks/task_save.c
+@@ -116,6 +116,7 @@ typedef struct
+    ssize_t bytes_read;
+    int state_slot;
+    uint8_t flags;
++   bool iglo_checkpoint;
+    char path[PATH_MAX_LENGTH];
+ } save_task_state_t;
+ 
+@@ -134,6 +135,8 @@ static struct save_state_buf undo_load_buf;
+ static struct ram_save_state_buf ram_buf;
+ 
+ static bool save_state_in_background       = false;
++/* Enqueue and completion callbacks run on the RetroArch main thread. */
++static bool iglo_checkpoint_in_flight      = false;
+ 
+ typedef struct rastate_size_info
+ {
+@@ -311,8 +314,13 @@ static void task_save_handler_finished(retro_task_t *task,
+ 
+    task_set_flags(task, RETRO_TASK_FLG_FINISHED, true);
+ 
+-   intfstream_close(state->file);
+-   free(state->file);
++   if (state->file)
++   {
++      int result = intfstream_close(state->file);
++      free(state->file);
++      if (state->iglo_checkpoint && result && !task_get_error(task))
++         task_set_error(task, strdup("Could not close checkpoint file."));
++   }
+ 
+    flg = task_get_flags(task);
+ 
+@@ -519,7 +527,14 @@ static void task_save_handler(retro_task_t *task)
+                RETRO_VFS_FILE_ACCESS_HINT_NONE);
+ 
+       if (!state->file)
++      {
++         if (state->iglo_checkpoint)
++         {
++            task_set_error(task, strdup("Could not open checkpoint file."));
++            task_save_handler_finished(task, state);
++         }
+          return;
++      }
+    }
+ 
+    if (!state->data)
+@@ -1130,6 +1145,20 @@ static void save_state_cb(retro_task_t *task,
+       void *user_data, const char *error)
+ {
+    save_task_state_t *state   = (save_task_state_t*)task_data;
++   if (state->iglo_checkpoint)
++   {
++      char destination[PATH_MAX_LENGTH];
++      size_t len = strlcpy(destination, state->path, sizeof(destination));
++      destination[len - sizeof(".pending") + 1] = '\0';
++      if (error || filestream_rename(state->path, destination))
++      {
++         RARCH_ERR("[State] Could not publish Iglo checkpoint.\n");
++         filestream_delete(state->path);
++      }
++      iglo_checkpoint_in_flight = false;
++      free(state);
++      return;
++   }
+ #ifdef HAVE_SCREENSHOTS
+    char               *path   = strdup(state->path);
+    if (state->flags & SAVE_TASK_FLAG_THUMBNAIL_ENABLE)
+@@ -1150,7 +1179,7 @@ static void save_state_cb(retro_task_t *task,
+  *
+  * Create a new task to save the content state.
+  **/
+-static void task_push_save_state(const char *path, void *data, size_t len, bool autosave)
++static void task_push_save_state(const char *path, void *data, size_t len, bool autosave, bool iglo_checkpoint)
+ {
+    settings_t     *settings        = config_get_ptr();
+    retro_task_t       *task        = task_init();
+@@ -1163,11 +1192,12 @@ static void task_push_save_state(const char *path, void *data, size_t len, bool
+    strlcpy(state->path, path, sizeof(state->path));
+    state->data                   = data;
+    state->size                   = len;
++   state->iglo_checkpoint        = iglo_checkpoint;
+    /* Don't show OSD messages if we are auto-saving */
+    if (autosave)
+       state->flags              |= (  SAVE_TASK_FLAG_AUTOSAVE
+                                     | SAVE_TASK_FLAG_MUTE);
+-   if (settings->bools.savestate_thumbnail_enable)
++   if (!iglo_checkpoint && settings->bools.savestate_thumbnail_enable)
+    {
+       /* Delay OSD messages and widgets for a few frames
+        * to prevent GPU screenshots from having notifications */
+@@ -1206,6 +1236,8 @@ static void task_push_save_state(const char *path, void *data, size_t len, bool
+       free(task);
+       free(state);
+    }
++   else if (iglo_checkpoint)
++      iglo_checkpoint_in_flight = true;
+ 
+    return;
+ 
+@@ -1222,6 +1254,25 @@ error:
+    }
+ }
+ 
++bool content_save_iglo_checkpoint(const char *path)
++{
++   char pending[PATH_MAX_LENGTH];
++   size_t size = 0;
++   void *data = NULL;
++   int len = snprintf(pending, sizeof(pending), "%s.pending", path);
++
++   if (len < 0 || (size_t)len >= sizeof(pending) ||
++       !core_info_current_supports_savestate())
++      return false;
++   if (iglo_checkpoint_in_flight)
++      return true;
++
++   if (!(data = content_get_serialized_data(&size)))
++      return false;
++   task_push_save_state(pending, data, size, true, true);
++   return true;
++}
++
+ /**
+  * content_load_and_save_state_cb:
+  * @path      : path that state will be loaded from.
+@@ -1240,7 +1291,7 @@ static void content_load_and_save_state_cb(retro_task_t *task,
+ 
+    content_load_state_cb(task, task_data, user_data, error);
+ 
+-   task_push_save_state(path, data, size, autosave);
++   task_push_save_state(path, data, size, autosave, false);
+ 
+    free(path);
+ }
+@@ -1443,7 +1494,7 @@ bool content_save_state(const char *path, bool save_to_disk)
+          task_push_load_and_save_state(path, data, _len, true, false);
+       }
+       else
+-         task_push_save_state(path, data, _len, false);
++         task_push_save_state(path, data, _len, false, false);
+    }
+    else
+    {
