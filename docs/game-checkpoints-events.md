@@ -13,8 +13,8 @@ Goal: a controller chord during a game opens a menu inside the stream to save a 
 2. Auto ring: keep the last 10 minute checkpoints and one per hour for a day. Manual ones stay until deleted, at most 50 per game.
 3. Routes: `GET /games/{id}/checkpoints`, `POST /launches/{id}/checkpoints` (save now, optional name), `POST /launches/{id}/checkpoint-load` (load into the running game), `DELETE /games/{id}/checkpoints/{cid}`, and an optional `checkpoint_id` on `POST /launches`.
 4. Pause and resume: `POST /launches/{id}/pause` sends RetroArch's pause command, so the game waits while the menu is open.
-5. Safety: the runner never writes the `.srm`. Back up slot 0 before every load. Refuse a checkpoint from another core version.
-   Decided 2026-12-30: a load also brings back the in-game save from that checkpoint, so the game and its save always match. RetroArch writes that save to the `.srm` on quit. `block_sram_overwrite` stays off. Before every load the runner copies the `.srm`. A load during play also saves an auto checkpoint of the current state first.
+5. Safety: the runner never writes the `.srm`. Load through reserved slot 999, so the player's slot 0 is never touched. Refuse a checkpoint from another core version.
+   Decided 2026-12-30: a load also brings back the in-game save from that checkpoint, so the game and its save always match. RetroArch 1.22.2 writes that save to the `.srm` within ten seconds, not only on quit. `block_sram_overwrite` stays off. Before every load the runner copies the `.srm`. The first copy of a session is never pruned by later loads. A load during play also saves an auto checkpoint of the current state first, at most one a minute.
 
 ## Part 2: the in-game menu (iglo-games, on the Gaming host)
 Moonlight owns the TV screen while a game runs, so Iglo Home can't draw on top of it. The goal is a menu that opens without closing the stream, so Resume is instant.
