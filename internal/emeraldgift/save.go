@@ -1,12 +1,16 @@
-// Package emeraldgift queues ticket deliveries in English Pokémon Emerald.
+// Package emeraldgift delivers events in English Pokémon Emerald.
 package emeraldgift
 
-import "encoding/binary"
+import (
+	"bytes"
+	"encoding/binary"
+)
 
 // Checked on 2026-12-30 against pret/pokeemerald commit
 // d2e25d26edb99e4341377c8c42af1c41e452a635 (2026-12-23), save.c and global.h.
 const (
 	SaveSize   = 128 * 1024
+	chunkSize  = 0xf80
 	sectorSize = 4096
 	sections   = 14
 	slotSize   = sections * sectorSize
@@ -21,7 +25,7 @@ type slot struct {
 }
 
 func checksum(id int, sector []byte) uint16 {
-	end := 0xf80
+	end := chunkSize
 	switch id {
 	case 0:
 		end = 0xf2c
@@ -95,6 +99,10 @@ func flag(section2 []byte, id int) bool {
 	return section2[0x1270-0xf80+id/8]&(1<<(id%8)) != 0
 }
 
+func enable(section2 []byte, id int) {
+	section2[0x1270-0xf80+id/8] |= 1 << (id % 8)
+}
+
 func contains(items []byte, id uint16) bool {
 	for i := 0; i < len(items); i += 4 {
 		if le.Uint16(items[i:]) == id {
@@ -102,4 +110,30 @@ func contains(items []byte, id uint16) bool {
 		}
 	}
 	return false
+}
+
+func editable(save []byte) (slot, error) {
+	s, err := current(save)
+	if err != nil {
+		return slot{}, err
+	}
+	trainer, flags := s.section(save, 0), s.section(save, 2)
+	if le.Uint32(trainer[0xac:]) == 1 || bytes.IndexByte(trainer[0xee1:0xef1], 0xff) < 0 {
+		return slot{}, ErrGame
+	}
+	if trainer[9]&1 != 0 || le.Uint16(flags[0x139c-0xf80+2*0x87:]) != 0 {
+		return slot{}, ErrNormal
+	}
+	return s, nil
+}
+
+func (s slot) finish(out []byte, ids ...int) ([]byte, error) {
+	for _, id := range ids {
+		d := s.section(out, id)
+		le.PutUint16(d[0xff6:], checksum(id, d))
+	}
+	if check, err := current(out); err != nil || check != s {
+		return nil, ErrDamaged
+	}
+	return out, nil
 }

@@ -92,13 +92,13 @@ func TestEventRoutes(t *testing.T) {
 		err    error
 		status int
 	}{
-		{runner.ErrBusy, 409}, {pokemongift.ErrApplied, 409}, {savefile.ErrChanged, 409}, {savefile.ErrMissing, 404}, {events.ErrMissing, 404}, {savefile.ErrBackup, 404}, {runner.ErrMissing, 404}, {savefile.ErrUnsupported, 422}, {pokemongift.ErrUnsupported, 422}, {events.ErrUnavailable, 422}, {runner.ErrHost, 503},
+		{runner.ErrBusy, 409}, {events.ErrPC, 409}, {events.ErrPocket, 409}, {events.ErrWaiting, 409}, {events.ErrNormal, 409}, {pokemongift.ErrApplied, 409}, {savefile.ErrChanged, 409}, {savefile.ErrMissing, 404}, {events.ErrMissing, 404}, {savefile.ErrBackup, 404}, {runner.ErrMissing, 404}, {savefile.ErrUnsupported, 422}, {pokemongift.ErrUnsupported, 422}, {events.ErrUnavailable, 422}, {runner.ErrHost, 503},
 	} {
 		b.err = tc.err
 		check("POST", preview, "", tc.status, `{"error":"`+tc.err.Error()+`"}`)
 	}
 	b.err = savefile.ErrUnsupported
-	check("POST", list+"/aurora-ticket/preview", "", 422, `{"error":"emerald_save_unsupported","message":"Check the event save, or the main save before a first import. Collect any gift, then save normally."}`)
+	check("POST", list+"/aurora-ticket/preview", "", 422, `{"error":"emerald_save_unsupported","message":"Check the event save, or the main save before a first import. Continue the game and save normally."}`)
 	b.err = nil
 	b.id = strings.Repeat("B", 26)
 	launch := `{"game_id":"` + game + `","request_id":"r","save":"event"}`

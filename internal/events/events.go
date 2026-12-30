@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -22,6 +23,10 @@ import (
 var (
 	ErrMissing     = errors.New("event_missing")
 	ErrUnavailable = errors.New("events_unavailable")
+	ErrPC          = errors.New("pc_full")
+	ErrPocket      = errors.New("key_items_full")
+	ErrWaiting     = errors.New("gift_waiting")
+	ErrNormal      = errors.New("save_first")
 	ID             = regexp.MustCompile("^[A-Za-z0-9-]{1,64}$")
 	Digest         = regexp.MustCompile("^[0-9a-f]{64}$")
 )
@@ -47,6 +52,7 @@ type Info struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
+	Group  string `json:"group,omitempty"`
 }
 type List struct {
 	Events    []Info `json:"events"`
@@ -70,41 +76,72 @@ type Adapter struct {
 	Info
 	Collect, Asset string
 	Size           int
-	Fits           func(*os.Root, string) bool
+	Pokemon        *distribution
 	Warnings       func([]byte) []string
 	Apply          func([]byte, []byte) ([]byte, error)
 }
 
 const distributions = "Pokémon Event Distributions/"
 
-const cards = "Event Files/Released/Gen 3/ENG/Wondercards/"
+const gen3 = "Event Files/Released/Gen 3/"
+const cards = gen3 + "ENG/Wondercards/"
 const ticketCollect = "Go upstairs in a Pokémon Center. Already there? Leave and return. Talk to the delivery man, get the ticket and save."
 
 func IsTicket(id string) bool {
-	return id == "aurora-ticket" || id == "mystic-ticket" || id == "old-sea-map"
+	for _, a := range fixed {
+		if a.ID == id {
+			return a.Group == "tickets"
+		}
+	}
+	return false
 }
 
-var registry = [...]Adapter{{
-	Info:    Info{"azure-flute", "Azure Flute", "Queue the Azure Flute Wonder Card in English Pokémon Platinum."},
+var fixed = [...]Adapter{{
+	Info:    Info{"azure-flute", "Azure Flute", "Queue the Azure Flute Wonder Card in English Pokémon Platinum.", ""},
 	Collect: "Load your save in the game. Earlier checkpoints hold old data. Speak to the deliveryman in any Poké Mart.",
 	Asset:   "Community Packs/203 Azure Flute EUR (unofficial) (DPPt).nds",
-	Size:    pokemongift.AzureROMSize, Fits: platinum, Apply: pokemongift.ApplyAzureFlute,
+	Size:    pokemongift.AzureROMSize, Apply: pokemongift.ApplyAzureFlute,
 }, {
-	Info:    Info{"aurora-ticket", "Aurora Ticket", "Queue the Aurora Ticket in English Pokémon Emerald."},
+	Info:    Info{"aurora-ticket", "Aurora Ticket", "Queue the Aurora Ticket in English Pokémon Emerald.", "tickets"},
 	Collect: ticketCollect, Asset: cards + "E - Item AuroraTicket (ENG) (UK).wc3",
-	Size: emeraldgift.CardSize, Fits: emerald, Apply: emeraldgift.ApplyAurora, Warnings: emeraldgift.Warnings,
+	Size: emeraldgift.CardSize, Apply: emeraldgift.ApplyAurora, Warnings: emeraldgift.Warnings,
 }, {
-	Info:    Info{"mystic-ticket", "Mystic Ticket", "Queue the Mystic Ticket in English Pokémon Emerald."},
+	Info:    Info{"mystic-ticket", "Mystic Ticket", "Queue the Mystic Ticket in English Pokémon Emerald.", "tickets"},
 	Collect: ticketCollect, Asset: cards + "E - Item MysticTicket 2005 (ENG) (US).wc3",
-	Size: emeraldgift.CardSize, Fits: emerald, Apply: emeraldgift.ApplyMystic, Warnings: emeraldgift.Warnings,
+	Size: emeraldgift.CardSize, Apply: emeraldgift.ApplyMystic, Warnings: emeraldgift.Warnings,
 }, {
-	Info:    Info{"old-sea-map", "Old Sea Map", "Queue a community Old Sea Map in English Pokémon Emerald."},
+	Info:    Info{"old-sea-map", "Old Sea Map", "Queue a community Old Sea Map in English Pokémon Emerald.", "tickets"},
 	Collect: strings.Replace(ticketCollect, "ticket", "map", 1), Asset: "Community Packs/Old Sea Map ENG (unofficial) (E).wc3",
-	Size: emeraldgift.CardSize, Fits: emerald, Apply: emeraldgift.ApplySeaMap, Warnings: emeraldgift.Warnings,
+	Size: emeraldgift.CardSize, Apply: emeraldgift.ApplySeaMap, Warnings: emeraldgift.Warnings,
+}, {
+	// LilycoveCity_Harbor/scripts.inc lines 12 and 101 to 105, same revision as ApplyEon.
+	Info:    Info{"eon-ticket", "Eon Ticket", "Adds the Eon Ticket to Key Items at once. Enables travel to Southern Island.", "tickets"},
+	Collect: "The ticket is in Key Items. Clear the game and show it to the ferry attendant at Lilycove Harbor.",
+	Apply:   emeraldgift.ApplyEon,
 }}
 
+var registry = func() []Adapter {
+	all := fixed[:]
+	for i := range pokemon {
+		p := &pokemon[i]
+		group := "pokemon"
+		if strings.HasPrefix(p.file, "Pokemon Box/") {
+			group = "eggs"
+		}
+		all = append(all, Adapter{
+			Info:    Info{p.id, p.title, fmt.Sprintf("Level %d. %s", p.level, p.detail), group},
+			Collect: "Load the event save in the game. Open the PC to find your gift.",
+			Asset:   gen3 + p.file, Size: emeraldgift.PK3Size, Pokemon: p,
+		})
+	}
+	return all
+}()
+
+// The catalog and the host can run different versions. A fixed limit keeps a
+// longer list readable for an older catalog.
+const ListLimit = 64 << 10
+
 // Each character takes at most six JSON bytes.
-const ListLimit = 64 + len(registry)*(110+6*(60+80))
 const PreviewLimit = 256 + 6*(60+4*100+120)
 const BackupLimit = 32 + savefile.Limit*160
 
@@ -112,15 +149,34 @@ func text(s string, n int) bool {
 	return s != "" && utf8.ValidString(s) && utf8.RuneCountInString(s) <= n
 }
 func (a Adapter) valid() bool {
-	return ID.MatchString(a.ID) && text(a.Title, 60) && text(a.Detail, 80) && text(a.Collect, 120)
+	groupOK := a.Group == "" || a.Group == "tickets" || a.Group == "pokemon" || a.Group == "eggs"
+	return groupOK && ID.MatchString(a.ID) && text(a.Title, 60) && text(a.Detail, 80) && text(a.Collect, 120)
+}
+
+func directory(root *os.Root, dir string, checked map[string]bool) bool {
+	if dir == "." {
+		return true
+	}
+	if dir == "/" {
+		return false
+	}
+	if ok, known := checked[dir]; known {
+		return ok
+	}
+	if !directory(root, path.Dir(dir), checked) {
+		return false
+	}
+	st, err := root.Lstat(dir)
+	ok := err == nil && st.IsDir()
+	if checked != nil {
+		checked[dir] = ok
+	}
+	return ok
 }
 
 func regular(root *os.Root, name string) bool {
-	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-		st, err := root.Lstat(parent)
-		if err != nil || !st.IsDir() {
-			return false
-		}
+	if !directory(root, path.Dir(name), nil) {
+		return false
 	}
 	st, err := root.Lstat(name)
 	return err == nil && st.Mode().IsRegular()
@@ -166,6 +222,34 @@ func Open(library, profile, id, rom string) Game {
 	return Game{store, library, rom}
 }
 
+func (g Game) adapters(root *os.Root) []Adapter {
+	if emerald(root, g.rom) {
+		return registry[1:]
+	}
+	if platinum(root, g.rom) {
+		return registry[:1]
+	}
+	return nil
+}
+
+// Read each distribution directory once. Import rechecks the selected file.
+func availableFiles(root *os.Root, dir string, checked map[string]bool) map[string]bool {
+	if !directory(root, dir, checked) {
+		return nil
+	}
+	entries, err := fs.ReadDir(root.FS(), dir)
+	if err != nil {
+		return nil
+	}
+	files := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if entry.Type().IsRegular() {
+			files[entry.Name()] = true
+		}
+	}
+	return files
+}
+
 func (g Game) List() (List, error) {
 	list := List{Events: []Info{}}
 	root, err := os.OpenRoot(g.library)
@@ -173,15 +257,24 @@ func (g Game) List() (List, error) {
 		return list, err
 	}
 	defer root.Close()
-	for _, a := range registry {
-		if !a.Fits(root, g.rom) {
-			continue
-		}
-		list.EventSave = g.Store.HasEvent()
+	all := g.adapters(root)
+	list.EventSave = len(all) > 0 && g.Store.HasEvent()
+	checked := map[string]bool{}
+	dirs := map[string]map[string]bool{}
+	for _, a := range all {
 		if !a.valid() {
 			return list, ErrUnavailable
 		}
-		if regular(root, distributions+a.Asset) {
+		if a.Asset == "" {
+			list.Events = append(list.Events, a.Info)
+			continue
+		}
+		name := distributions + a.Asset
+		dir := path.Dir(name)
+		if _, ok := dirs[dir]; !ok {
+			dirs[dir] = availableFiles(root, dir, checked)
+		}
+		if dirs[dir][path.Base(name)] {
 			list.Events = append(list.Events, a.Info)
 		}
 	}
@@ -194,22 +287,19 @@ func (g Game) asset(id string) (Adapter, []byte, error) {
 		return Adapter{}, nil, err
 	}
 	defer root.Close()
-	for _, a := range registry {
+	for _, a := range g.adapters(root) {
 		name := distributions + a.Asset
 		if a.ID != id {
 			continue
 		}
-		if !a.Fits(root, g.rom) {
-			if IsTicket(id) {
-				return Adapter{}, nil, fmt.Errorf("%w: %w", ErrMissing, emeraldgift.ErrROM)
-			}
-			return Adapter{}, nil, ErrMissing
-		}
-		if !regular(root, name) {
-			continue
-		}
 		if !a.valid() {
 			return Adapter{}, nil, ErrUnavailable
+		}
+		if a.Asset == "" {
+			return a, nil, nil
+		}
+		if !regular(root, name) {
+			return Adapter{}, nil, ErrMissing
 		}
 		f, err := root.OpenFile(name, syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 		if err != nil {
@@ -221,6 +311,9 @@ func (g Game) asset(id string) (Adapter, []byte, error) {
 			return Adapter{}, nil, err
 		}
 		if len(b) != a.Size {
+			if a.Pokemon != nil {
+				return Adapter{}, nil, fmt.Errorf("%w: %w", ErrMissing, emeraldgift.ErrPokemon)
+			}
 			if IsTicket(id) {
 				return Adapter{}, nil, fmt.Errorf("%w: %w", ErrMissing, emeraldgift.ErrCard)
 			}
@@ -228,7 +321,47 @@ func (g Game) asset(id string) (Adapter, []byte, error) {
 		}
 		return a, b, nil
 	}
+	for _, a := range registry[1:] {
+		if a.ID == id {
+			return Adapter{}, nil, fmt.Errorf("%w: %w", ErrMissing, emeraldgift.ErrROM)
+		}
+	}
 	return Adapter{}, nil, ErrMissing
+}
+
+func (a Adapter) deliver(save, asset []byte) ([]byte, []string, error) {
+	if p := a.Pokemon; p != nil {
+		out, lines, err := emeraldgift.ApplyPokemon(save, asset, p.digest, p.level)
+		return out, append([]string{a.Detail}, lines...), err
+	}
+	out, err := a.Apply(save, asset)
+	if err != nil {
+		return nil, nil, err
+	}
+	if a.Warnings != nil {
+		return out, append([]string{a.Detail + " Start the event save, not a checkpoint."}, a.Warnings(save)...), nil
+	}
+	return out, []string{a.Detail, "Earlier checkpoints hold old save data. Start from your save in the game, not a checkpoint."}, nil
+}
+
+// refused gives a refusal the code that the TV has a text for.
+func refused(refusal emeraldgift.Refusal) error {
+	code := savefile.ErrUnsupported
+	switch refusal {
+	case emeraldgift.ErrCard, emeraldgift.ErrPokemon:
+		code = ErrMissing
+	case emeraldgift.ErrOwned, emeraldgift.ErrUsed, emeraldgift.ErrDuplicate:
+		code = pokemongift.ErrApplied
+	case emeraldgift.ErrFull:
+		code = ErrPC
+	case emeraldgift.ErrPocket:
+		code = ErrPocket
+	case emeraldgift.ErrWaiting, emeraldgift.ErrScript:
+		code = ErrWaiting
+	case emeraldgift.ErrNormal:
+		code = ErrNormal
+	}
+	return fmt.Errorf("%w: %w", code, refusal)
 }
 
 // The caller holds admission through the final directory sync.
@@ -247,17 +380,12 @@ func (g Game) Import(id, expected string) (any, error) {
 	}
 	binding := fmt.Sprintf("%s:%s:%x:%t", old.Digest(), id, sha256.Sum256(asset), first)
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(binding)))
-	updated, err := a.Apply(old.Data, asset)
+	updated, changes, err := a.deliver(old.Data, asset)
 	var refusal emeraldgift.Refusal
 	if errors.As(err, &refusal) {
-		code := savefile.ErrUnsupported
-		switch refusal {
-		case emeraldgift.ErrCard:
-			return nil, fmt.Errorf("%w: %w", ErrMissing, refusal)
-		case emeraldgift.ErrOwned, emeraldgift.ErrUsed:
-			code = pokemongift.ErrApplied
+		if err = refused(refusal); errors.Is(err, ErrMissing) {
+			return nil, err
 		}
-		err = fmt.Errorf("%w: %w", code, refusal)
 	}
 	if errors.Is(err, pokemongift.ErrAsset) {
 		return nil, ErrMissing
@@ -281,15 +409,8 @@ func (g Game) Import(id, expected string) (any, error) {
 	if !g.Store.Unchanged(old) || first && g.Store.HasEvent() {
 		return nil, savefile.ErrChanged
 	}
-	changes := []string{}
 	if first {
-		changes = append(changes, "Make an event copy. Your main save stays as it is.")
-	}
-	if a.Warnings != nil {
-		changes = append(changes, a.Detail+" Start the event save, not a checkpoint.")
-		changes = append(changes, a.Warnings(old.Data)...)
-	} else {
-		changes = append(changes, a.Detail, "Earlier checkpoints hold old save data. Start from your save in the game, not a checkpoint.")
+		changes = append([]string{"Make an event copy. Your main save stays as it is."}, changes...)
 	}
 	if len(changes) > 4 {
 		return nil, ErrUnavailable
@@ -308,10 +429,5 @@ func (g Game) Supported() bool {
 		return false
 	}
 	defer root.Close()
-	for _, a := range registry {
-		if a.Fits(root, g.rom) {
-			return true
-		}
-	}
-	return false
+	return len(g.adapters(root)) > 0
 }

@@ -1,0 +1,66 @@
+package events
+
+// Generated from the selected English distributions. Levels and names checked
+// 2026-12-30 with pret/pokeemerald d2e25d26edb99e4341377c8c42af1c41e452a635,
+// species_info.h, experience_tables.h and constants/{species,moves,items}.h.
+type distribution struct {
+	id, title            string
+	level                int
+	detail, file, digest string
+}
+
+var pokemon = [...]distribution{
+	{"10aniv-absol", "10 ANIV Absol", 70, "Knows Perish Song.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Absol (0E05) (ENG).pk3", "7c2d9fb72f835b3a3aaab1c12b09460e3e8b7c3e186d80178bd76ef15204a31e"},
+	{"10aniv-alakazam", "10 ANIV Alakazam", 70, "Knows Trick.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Alakazam (6913) (ENG).pk3", "20d3d5c4197aac9d9a328aa50eb1fe7775a8bc05f3bdb6462b7796da6c6a7aec"},
+	{"10aniv-articuno", "10 ANIV Articuno", 70, "Knows Reflect.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Articuno (4A78) (ENG).pk3", "841e8f501fc8d8d5c8bb741ab4deb9feafb4974174fc896097219c579dae9675"},
+	{"10aniv-blastoise", "10 ANIV Blastoise", 70, "Knows Hydro Pump.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Blastoise (0959) (ENG).pk3", "1c3d6e5ea5e4fbcafa9e185fd094289355a033e59723103ef0b09631ca756fc8"},
+	{"10aniv-blaziken", "10 ANIV Blaziken", 70, "Knows Sky Uppercut.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Blaziken (0136) (ENG).pk3", "bb1f88e132e8e41942ae3bbb734110d4660149db828d07c652d6b5935153d8ba"},
+	{"10aniv-bulbasaur", "10 ANIV Bulbasaur", 70, "Knows Solar Beam.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Bulbasaur (11B5) (ENG).pk3", "9206d065784efdbe538ffdd44950342f1f1e9eea3baeb26a09b9f4d5236a492d"},
+	{"10aniv-celebi", "10 ANIV Celebi", 70, "Knows Perish Song.", "ENG/10th Anniversary Celebration/Journey Across America/Celebi/RSEFL - 10 ANIV Celebi (0BF5) (ENG).pk3", "3126e7129dca3ddfe47eb840d3a3d46c716554f6370e2d6c4021ea676ebdcc9b"},
+	{"10aniv-charizard", "10 ANIV Charizard", 70, "Knows Fire Spin.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Charizard (0A83) (ENG).pk3", "a106b0bc9c2ccc76f9f0950eb20529b25e145ed9f0c1351708605f1ba806e7b1"},
+	{"10aniv-dragonite", "10 ANIV Dragonite", 70, "Knows Outrage.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Dragonite (7A33) (ENG).pk3", "0eeff2e0fa45a400cf38c11a686bb6b764451b6639ea2068ee240f37f3d41964"},
+	{"10aniv-entei", "10 ANIV Entei", 70, "Knows Swagger.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Entei (17A6) (ENG).pk3", "ca0779d9e68113a2785b2b2bf40b9fa49fff9c2f1aec363b139c835e0b88d001"},
+	{"10aniv-espeon", "10 ANIV Espeon", 70, "Knows Morning Sun.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Espeon (46C3) (ENG).pk3", "868dbfec5a007a7f88e113cd15f8440af6a0d4057f727e1081727907a38b51ec"},
+	{"10aniv-fly-pikachu", "10 ANIV Fly Pikachu", 70, "Knows Fly. Holds Light Ball.", "ENG/10th Anniversary Celebration/Party of the Decade/RSEFL - 10 ANIV Fly Pikachu (9DB1) (ENG).pk3", "6531b6f09ae0d6ddf481b9748d867ee4104ee22cfd00c2a06be8e04cb4811619"},
+	{"10aniv-latias", "10 ANIV Latias", 70, "Knows Charm.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Latias (206E) (ENG).pk3", "fbe6fe6c369237c89fd841825e133749cb55d43a3d4d36a90284a9223f97516e"},
+	{"10aniv-latios", "10 ANIV Latios", 70, "Knows Dragon Dance.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Latios (8E21) (ENG).pk3", "977dbf1006c87b7b2091142ba9d992a5ac9f6cffb4157718d2f71ba2cfc520c2"},
+	{"10aniv-moltres", "10 ANIV Moltres", 70, "Knows Safeguard.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Moltres (0EDA) (ENG).pk3", "aa014b27fe3f98553beeed247014576aed9ffa6700fc9f742f8c09193de365b1"},
+	{"10aniv-pikachu", "10 ANIV Pikachu", 70, "Knows Light Screen. Holds Light Ball.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Pikachu (2EE9) (ENG).pk3", "b164d4357aee16299e596be687591cfd55610d978cb21bb87b75491601bf3a5b"},
+	{"10aniv-raikou", "10 ANIV Raikou", 70, "Knows Crunch.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Raikou (1EBB) (ENG).pk3", "945b9c3667011086da9fc6d43226c6607c3248f2d655de3bfc5afcb231e30cdd"},
+	{"10aniv-suicune", "10 ANIV Suicune", 70, "Knows Mirror Coat.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Suicune (496F) (ENG).pk3", "66e97d2e16bc410e5d1aa1f4244b2813ca049144c68170f037fafc6e62913c74"},
+	{"10aniv-typhlosion", "10 ANIV Typhlosion", 70, "Knows Flamethrower.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Typhlosion (6C7B) (ENG).pk3", "e9a22d6b409f3b1484da1aeba4ac7480bb4f475ae0e79a3acdce93bffa2fc2cd"},
+	{"10aniv-tyranitar", "10 ANIV Tyranitar", 70, "Knows Earthquake.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Tyranitar (3261) (ENG).pk3", "91a2cb070673121b0d25cbe6d2106437c68bebf3740e5fac1e95a24e3009efc1"},
+	{"10aniv-umbreon", "10 ANIV Umbreon", 70, "Knows Moonlight.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Umbreon (B766) (ENG).pk3", "81050823253424725f410cc80c966e718e389286c69cf1b8c4c794537fdff420"},
+	{"10aniv-zapdos", "10 ANIV Zapdos", 70, "Knows Charge.", "ENG/10th Anniversary Celebration/Journey Across America/Top 20/RSEFL - 10 ANIV Zapdos (122B) (ENG).pk3", "862e1f766b2899507a04f22a64e387cc59b88decb09f1613e8d077cafd1186d3"},
+	{"10anniv-articuno", "10ANNIV Articuno", 70, "Knows Reflect.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Articuno (ENG).pk3", "4c772f86b29bf703fb535fa41d993dd985aa7ac18d674b7c8600205c7f2fc7db"},
+	{"10anniv-charizard", "10ANNIV Charizard", 70, "Knows Fire Spin.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Charizard (ENG).pk3", "bb970af80082087ad32be352608bee0b0fda3dee0fcb650fa0cb0445af4efd78"},
+	{"10anniv-entei", "10ANNIV Entei", 70, "Knows Swagger.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Entei (ENG).pk3", "27e803d1689383eb459b82d3f94f0be66c7f5436ae3fa898b05b974fdc32deaa"},
+	{"10anniv-hooh", "10ANNIV Ho-Oh", 70, "Knows Swift.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Ho-Oh (ENG).pk3", "cda8413c676bda50e7d20ea4fc199b847b50f7fd3c64708b9efae0607bc271fa"},
+	{"10anniv-latias", "10ANNIV Latias", 70, "Knows Charm.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Latias (ENG).pk3", "858ca785f20ed581dbf01f29b2c612a9bc191e1f600d3c0c2ac8b217deb77c29"},
+	{"10anniv-latios", "10ANNIV Latios", 70, "Knows Dragon Dance.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Latios (ENG).pk3", "93e7991d64c3fd9c82d704ef0228e9502f868b4f4856fc0f102aa823083ae165"},
+	{"10anniv-lugia", "10ANNIV Lugia", 70, "Knows Swift.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Lugia (ENG).pk3", "38991cdb48def37042c19da4f95cc119b4498edc9f61e9a3771a738cdccde043"},
+	{"10anniv-pikachu", "10ANNIV Pikachu", 70, "Knows Light Screen. Holds Light Ball.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Pikachu (ENG).pk3", "b4d7af1a2670893dc6623c076cdccb82eebb62d91e748e4e0c1e8b6487ad844f"},
+	{"10anniv-raikou", "10ANNIV Raikou", 70, "Knows Crunch.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Raikou (ENG).pk3", "9a35b236f4540ad6d2074202bffd90cebba4d2d25c4e76f7467f1335789d7277"},
+	{"10anniv-suicune", "10ANNIV Suicune", 70, "Knows Mirror Coat.", "ENG/10th Anniversary Celebration/Top 10 Distribution/RSEFL - 10ANNIV Suicune (ENG).pk3", "f9c1ff413bd3fe1bd0d644c72e3d2dd321cc818f9fcc270763c94c8847dd7b9f"},
+	{"aura-mew", "Aura Mew", 10, "Knows Transform.", "ENG/Aura Mew/RSEFL - Aura Mew (0E20) (ENG).pk3", "d90b7b689fd3555dd17ec3a7c8c7e12970776715bd8ca538b65b8a86d0a81208"},
+	{"doel-deoxys", "DOEL Deoxys", 70, "Knows Psycho Boost.", "ENG/DOEL/RSEFL - DOEL Deoxys (288A) (ENG).pk3", "867bf464866bf06ed8494af093c4652877897a575759e7d641ceb6ac46f9127f"},
+	{"jeremy-ekans", "JEREMY Ekans", 14, "Knows Bite.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Ekans (ENG).pk3", "4bb418ddbdb1eca4d83ea22ff0bca75fdff61da299de480fe4c841eb084ce890"},
+	{"jeremy-gengar", "JEREMY Gengar", 23, "Knows Confuse Ray.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Gengar (ENG).pk3", "040982b87ce2e33fa095926e07d49ff83be9506ecd513d421413f504e7ddc474"},
+	{"jeremy-golduck", "JEREMY Golduck", 33, "Knows Screech.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Golduck (ENG).pk3", "f890370aa46aa50a778bf13a098b75f08b9e263eb976458b5359ea450df0a726"},
+	{"jeremy-growlithe", "JEREMY Growlithe", 32, "Knows Flame Wheel.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Growlithe (ENG).pk3", "92bd5f51abc3ac3079953c9d7adea6954718cc765724a6907f841f3142d7f2a4"},
+	{"jeremy-machamp", "JEREMY Machamp", 38, "Knows Vital Throw.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Machamp (ENG).pk3", "a1be7eb1039c6f97d09f26542c2285a0cf7f7abdd510b011f6ff0fe021ae9e6d"},
+	{"jeremy-staryu", "JEREMY Staryu", 18, "Knows Recover.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Staryu (ENG).pk3", "d7bed4dfe0fcdc3ba4148a2ab4ac6eb6994d438157efce60bca8f4de614228b6"},
+	{"jeremy-tauros", "JEREMY Tauros", 25, "Knows Pursuit.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Tauros (ENG).pk3", "00ea6194291a58a8250c3d7802cebf86b4bf34a26d832bc9a762529edbd51c99"},
+	{"jeremy-vileplume", "JEREMY Vileplume", 27, "Knows Acid.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Vileplume (ENG).pk3", "535cf216a0c25bd02ab87d0201306c04f759d07f48ec00ac0f6920ddcac5f49f"},
+	{"jeremy-vulpix", "JEREMY Vulpix", 18, "Knows Will-O-Wisp.", "ENG/Toys R Us/Battle Trade Day/RSEFL - JEREMY Vulpix (ENG).pk3", "e40bd1b16bf651a3deb984d41622d1315828372caca617c0ed672381c3d6538b"},
+	{"mattle-hooh", "MATTLE Ho-Oh", 70, "Knows Swift.", "ENG/RSEFL - MATTLE Ho-Oh (ENG).pk3", "fd31c244c7c61351cd3bdf7ce6cd0ef23cc978a55cdfd9644a2172a10aa07af4"},
+	{"mystry-mew", "MYSTRY Mew", 10, "Knows Transform.", "ENG/Toys R Us/MYSTRY Mew/RSEFL - MYSTRY (001 of 430) Mew (00000932) (ENG).pk3", "38652d947124e61508535794bdf2f977e9297b42d24f98e385e3976a7b27a584"},
+	{"rocks-metang", "ROCKS Metang", 30, "Knows Refresh.", "ENG/Pokémon Rocks America/RSEFL - ROCKS Metang (21C1) (ENG).pk3", "16e850ba80506abe2e7b6cc749ab886cff28587bb90d6275dd7cb9330f97c983"},
+	{"space-deoxys", "SPACE C Deoxys", 70, "Knows Psycho Boost.", "ENG/10th Anniversary Celebration/Space Center Deoxys/RSEFL - SPACE C Deoxys (027E) (ENG).pk3", "1d2ffd50a23634929b93dc7f9b99ec2de5fc0859edd8257ce962664570c88f04"},
+	{"wishmkr-jirachi", "WISHMKR Jirachi", 5, "Knows Wish. Holds Salac Berry.", "ENG/WSHMKR Jirachi/RSEFL - WISHMKR Jirachi (1910) (ENG).pk3", "f0eab1e3741b9cff4883b9e6008d6057f6c82ed601773f4133b0e8d426c6ac5f"},
+	{"shiny-wishmkr-jirachi", "Shiny WISHMKR Jirachi", 5, "Knows Wish. Holds Ganlon Berry.", "ENG/WSHMKR Jirachi/RSEFL - Shiny WSHMKR Jirachi (Ganlon Berry) (ENG).pk3", "09936740c265db9d6b4b00bc7fa3dc79b103133a68e3b553516b52fede53348b"},
+	{"box-pichu", "Pokémon Box Pichu Egg", 5, "Knows Surf.", "Pokemon Box/RSEFL - Surf Pichu Egg.pk3", "dc10b765352b93456da4a7f72d24a1dd6064564d005d492a304c23e4cb626d95"},
+	{"box-skitty", "Pokémon Box Skitty Egg", 5, "Knows Pay Day.", "Pokemon Box/RSEFL - Pay Day Skitty Egg.pk3", "0d9e2dca0a19daef072a8fe9e8e7f750cf2f84e02ba80a3310b08425daf6c181"},
+	{"box-swablu", "Pokémon Box Swablu Egg", 5, "Knows False Swipe.", "Pokemon Box/RSEFL - False Swipe Swablu Egg.pk3", "88c9c8fe8f3c1a49795b4c41134fbc22399608bd3505491ad42cd84f3eaf85f2"},
+	{"box-zigzagoon", "Pokémon Box Zigzagoon Egg", 5, "Knows Extreme Speed.", "Pokemon Box/RSEFL - Extreme Speed Zigzagoon Egg.pk3", "d723c6e43a8183b52cc3f82ce264f5a468e422bba86a49b990829aa7a0685f36"},
+}

@@ -49,11 +49,11 @@ func TestEventCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	header("BPEE")
-	if list, err := g.List(); err != nil || len(list.Events) != 2 || list.EventSave || list.Events[0].ID != id || list.Events[1].ID != "mystic-ticket" {
+	if list, err := g.List(); err != nil || len(list.Events) != 3 || list.Events[2].ID != "eon-ticket" || list.EventSave || list.Events[0].ID != id || list.Events[1].ID != "mystic-ticket" {
 		t.Fatal(list, err)
 	}
 	put(library+"/Pokémon Event Distributions/Community Packs/Old Sea Map ENG (unofficial) (E).wc3", sea)
-	if list, err := g.List(); err != nil || len(list.Events) != 3 || list.Events[2].ID != "old-sea-map" {
+	if list, err := g.List(); err != nil || len(list.Events) != 4 || list.Events[2].ID != "old-sea-map" {
 		t.Fatal(list, err)
 	}
 	put(asset, m)

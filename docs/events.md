@@ -16,7 +16,13 @@ Launch with `"save":"event"` to play the copy. Use `?save=event` to list or dele
 
 ## Emerald
 
-The TV offers `aurora-ticket`, `mystic-ticket` and `old-sea-map` for English Emerald. The ROM must be in `roms/gba` with `BPEE` at offset `0xAC`. Keep the files below in the library. Each file must be 1420 bytes. The host checks its SHA256 before import.
+English Emerald needs a ROM in `roms/gba` with `BPEE` at offset `0xAC`. The list gives each event a `group`. It shows `tickets`, then `pokemon`, then `eggs`. The host checks the SHA256 of the selected file on preview and apply.
+
+Save normally and quit. Preview the event and confirm with its digest. The first import copies the 131072 byte save from `saves/mGBA/<stem>.srm` to `event-saves/mGBA/<stem>.srm`. Imports and restores change only the event copy. A damaged save slot stops the import. Launch with `"save":"event"` and load the save in the game. Skip old checkpoints.
+
+### Wonder Cards
+
+Keep these 1420 byte files in the library for `aurora-ticket`, `mystic-ticket` and `old-sea-map`.
 
 ```text
 Pokémon Event Distributions/Event Files/Released/Gen 3/ENG/Wondercards/E - Item AuroraTicket (ENG) (UK).wc3
@@ -26,13 +32,25 @@ Pokémon Event Distributions/Community Packs/Old Sea Map ENG (unofficial) (E).wc
 
 Nintendo gave the Old Sea Map to Japanese Emerald only. The English file is the community card from [Gen3-WCTool 0.1f](https://github.com/projectpokemon/Gen3-WCTool/releases/tag/0.1f). It has text where the game expects a gift number. The import writes 1002, the Old Sea Map's number in pokeemerald, and the icon of Mew. Without that a collected map would block every later gift. The file itself stays as it is.
 
-Save normally in the game and quit. Preview the ticket and confirm with the returned digest. The first import copies the 131072 byte save from `saves/mGBA/<stem>.srm` to `event-saves/mGBA/<stem>.srm`. Imports and restores change only the event copy.
+The card goes into section 4. Go upstairs in a Pokémon Center. If you are already there, leave and return. Talk to the delivery man and save. Collect each card before adding another. An active delivery script also blocks a new card. A full Key Items pocket delays collection. Clear the game to sail.
 
-Launch with `"save":"event"`. Load the save in the game. Skip old checkpoints. Go upstairs in any Pokémon Center. If you are already upstairs, leave and return. Talk to the delivery man and save after you collect the ticket. Collect each gift before adding another. A delivery script without a card also stops the import. The TV then shows the same message as for a waiting gift.
+### Eon Ticket
 
-You can collect a ticket before clearing the game. Clear the game to sail. If Key Items is full, the card waits until you have room.
+`eon-ticket` needs no file. The ticket goes straight into Key Items and enables travel to Southern Island. Clear the game and show it to the ferry attendant at Lilycove Harbor. Import stops if Key Items is full, the ticket is in the bag or PC, sailing is enabled, or you caught or defeated the island Pokémon.
 
-The host checks both slots before and after the edit. A slot without any sector signature counts as unused, as in the game. A damaged slot stops the import. The host replaces only the card, metadata, trainer IDs and delivery script in section 4 of the current slot. It updates that section's checksum. The game sets the flags when you play.
+### Pokémon and eggs
+
+Keep the original 80 byte `.pk3` files under `Pokémon Event Distributions/Event Files/Released/Gen 3/`. The [table](../internal/events/pokemon.go) lists the exact paths under `ENG/` and `Pokemon Box/`, levels, moves and held items. WSHMKR and WISHMKR name the same event. The list includes one regular and one shiny Jirachi.
+
+Preview shows the first free PC slot starting at the current box. Full boxes or a matching personality and trainer ID in the party or PC stop import. Open the PC to find the gift. Pokémon count as seen and caught. Eggs leave the Pokédex alone.
+
+Preview warns when a Pokémon from another trainer may disobey. The level limit starts at 10. Badges 2, 4 and 6 raise it to 30, 50 and 70. Badge 8 removes it.
+
+## Answers
+
+The TV has a text for each code. `pc_full`, `key_items_full`, `gift_waiting` and `save_first` answer 409 for problems that the player can fix in the game.
+
+Update the catalog before the supervisor. An older catalog reads at most 3864 bytes of the event list and answers `host_offline` for a longer one.
 
 ## Backups
 
