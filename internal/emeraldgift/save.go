@@ -1,10 +1,7 @@
 // Package emeraldgift queues ticket deliveries in English Pokémon Emerald.
 package emeraldgift
 
-import (
-	"bytes"
-	"encoding/binary"
-)
+import "encoding/binary"
 
 // Checked on 2026-12-30 against pret/pokeemerald commit
 // d2e25d26edb99e4341377c8c42af1c41e452a635 (2026-12-23), save.c and global.h.
@@ -13,6 +10,7 @@ const (
 	sectorSize = 4096
 	sections   = 14
 	slotSize   = sections * sectorSize
+	signature  = 0x08012025
 )
 
 var le = binary.LittleEndian
@@ -39,6 +37,17 @@ func checksum(id int, sector []byte) uint16 {
 	return uint16(sum) + uint16(sum>>16)
 }
 
+// unused follows save.c GetSaveValidStatus. A slot without any signature is
+// empty, whatever else it holds.
+func unused(data []byte) bool {
+	for i := range sections {
+		if le.Uint32(data[i*sectorSize+0xff8:]) == signature {
+			return false
+		}
+	}
+	return true
+}
+
 func current(save []byte) (slot, error) {
 	var active slot
 	if len(save) != SaveSize {
@@ -48,7 +57,7 @@ func current(save []byte) (slot, error) {
 	for n := range 2 {
 		base := n * slotSize
 		data := save[base : base+slotSize]
-		if bytes.Count(data, []byte{0xff}) == slotSize {
+		if unused(data) {
 			continue
 		}
 		s := slot{counter: le.Uint32(data[0xffc:])}
@@ -59,7 +68,7 @@ func current(save []byte) (slot, error) {
 		for i := range sections {
 			sector := data[i*sectorSize:][:sectorSize]
 			id := int(le.Uint16(sector[0xff4:]))
-			if id != (first+i)%sections || le.Uint32(sector[0xff8:]) != 0x08012025 ||
+			if id != (first+i)%sections || le.Uint32(sector[0xff8:]) != signature ||
 				le.Uint32(sector[0xffc:]) != s.counter || le.Uint16(sector[0xff6:]) != checksum(id, sector) {
 				return slot{}, ErrDamaged
 			}

@@ -89,9 +89,20 @@ func TestBadSlots(t *testing.T) {
 		b[i*4096+50] ^= 1
 		check(b, ErrDamaged)
 	}
-	for _, offset := range []int{0xff4, 0xff8, 0xffc, slotSize} {
+	for _, offset := range []int{0xff4, 0xff8, 0xffc} {
 		b := build(0, 2)
 		b[offset] ^= 1
+		check(b, ErrDamaged)
+	}
+	// The game calls a slot empty when no sector has the signature.
+	for n, c := range []uint32{2, 1} {
+		other := (1 - n) * slotSize
+		b := build(0, c)
+		b[other+7] ^= 1
+		check(b, nil)
+		clear(b[other:][:slotSize])
+		check(b, nil)
+		le.PutUint32(b[other+3*sectorSize+0xff8:], signature)
 		check(b, ErrDamaged)
 	}
 }

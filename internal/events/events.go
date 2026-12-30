@@ -280,7 +280,7 @@ func (g Game) Import(id, expected string) (any, error) {
 		changes = append(changes, "Make an event copy. Your main save stays as it is.")
 	}
 	if a.Warnings != nil {
-		changes = append(changes, a.Detail+" Load the save in the game. Skip checkpoints.")
+		changes = append(changes, a.Detail+" Start the event save, not a checkpoint.")
 		changes = append(changes, a.Warnings(old.Data)...)
 	} else {
 		changes = append(changes, a.Detail, "Earlier checkpoints hold old save data. Start from your save in the game, not a checkpoint.")

@@ -35,7 +35,7 @@ func (s *Service) eventRoutes(client LaunchBroker) {
 				if (verb == "preview" || verb == "apply") && events.IsTicket(q.ID) && code == "save_unsupported" {
 					reply(w, 422, map[string]string{
 						"error":   "emerald_save_unsupported",
-						"message": "Check your Emerald save. Collect any waiting gift, then save normally in the game.",
+						"message": "Check the event save, or the main save before a first import. Collect any gift, then save normally.",
 					})
 					return
 				}

@@ -25,11 +25,11 @@ Pokémon Event Distributions/Event Files/Released/Gen 3/ENG/Wondercards/E - Item
 
 Save normally in the game and quit. Preview the ticket and confirm with the returned digest. The first import copies the 131072 byte save from `saves/mGBA/<stem>.srm` to `event-saves/mGBA/<stem>.srm`. Imports and restores change only the event copy.
 
-Launch with `"save":"event"`. Load the save in the game. Skip old checkpoints. Go upstairs in any Pokémon Center. If you are already upstairs, leave and return. Talk to the delivery man and save after you collect the ticket. Collect each gift before adding another.
+Launch with `"save":"event"`. Load the save in the game. Skip old checkpoints. Go upstairs in any Pokémon Center. If you are already upstairs, leave and return. Talk to the delivery man and save after you collect the ticket. Collect each gift before adding another. A delivery script without a card also stops the import. The TV then shows the same message as for a waiting gift.
 
 You can collect a ticket before clearing the game. Clear the game to sail. If Key Items is full, the card waits until you have room.
 
-The host checks both slots before and after the edit. An unused slot must contain only `0xFF`. A damaged slot stops the import. The host replaces only the card, metadata, trainer IDs and delivery script in section 4 of the current slot. It updates that section's checksum. The game sets the flags when you play.
+The host checks both slots before and after the edit. A slot without any sector signature counts as unused, as in the game. A damaged slot stops the import. The host replaces only the card, metadata, trainer IDs and delivery script in section 4 of the current slot. It updates that section's checksum. The game sets the flags when you play.
 
 ## Backups
 
