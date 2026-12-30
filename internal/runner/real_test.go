@@ -28,6 +28,7 @@ func TestRealRetroArch(t *testing.T) {
 
 func realSession(t *testing.T, bin, core, save string) {
 	c := fixture(t)
+	t.Setenv("LIBRETRO_DIRECTORY", t.TempDir()) // no installed info files
 	c.CheckpointRetroArch, c.Core, c.Save, c.AutoSave = bin, core, save, true
 	c.timing = sessionTiming{4 * time.Second, 5 * time.Second, 20 * time.Second, time.Second}
 
