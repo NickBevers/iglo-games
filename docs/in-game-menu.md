@@ -11,35 +11,41 @@ Hold Select for at least 100 ms. Keep holding it and hold the right shoulder but
 
 ## Input and pause
 
-The runner scans the existing Linux input devices once a second. It samples button and axis state every 8 ms. A pad must advertise both Select and the right shoulder. A missing pad is logged once. A pad can join later.
+The runner scans Linux input devices once a second. A pad must advertise Select and the right shoulder. The runner samples every 8 ms. It reads queued key events to catch short taps. After SYN_DROPPED it uses the sampled state.
 
-The game sees the initial presses. The runner pauses through the session and shows the menu. It waits for release before taking the opening pad with `EVIOCGRAB`. This lets the game see the releases too. Menu actions are ignored for 500 ms after opening. Closing waits for release again. The runner releases the pad, hides the menu and releases its pause. Closing the descriptor also drops the grab. Losing the pad or failing to grab it closes the menu.
+The game sees the initial presses. The runner pauses the game and shows the menu. It waits for all buttons, sticks, triggers and hats to rest before taking the pad with `EVIOCGRAB`. This lets the game see the releases. It checks twice before taking or releasing the pad. It uses the larger of the reported flat value and one eighth of the axis range. Sticks rest near the middle. Triggers rest near the minimum. A worn stick can settle at a steady value for two seconds with all buttons up.
 
-The menu has its own goroutine. Only session requests enter the runner queue. The menu holds no lock while waiting for input. A TV pause survives closing the menu. A TV resume during the menu takes effect on close. A load from either side keeps the game paused. The minute timer still checks the game and skips paused play.
+The runner ignores menu actions for the first 500 ms. If the pad disappears, the menu stays open and the game stays paused. The next compatible pad takes over at rest. No chord is needed. The TV can still pause, request resume, load or quit.
+
+The menu runs in its own goroutine. Only session requests enter the runner queue. The menu holds no lock while waiting for input. A TV resume leaves the game paused while the menu is open. Resume, Back from the first screen and a successful menu load release both pauses on close. A TV load preserves the pause. The minute timer skips paused play. A panic closes the window, releases the pad and drops the menu pause. The runner logs the failure and disables the menu for that session.
+
+## Deployment
+
+The game image sets `TZ` to `Europe/London`. Set `TZ` in the Wolf app entry to the player's own IANA time zone. Restart the session. The runner embeds the Go time zone database. Check the default checkpoint name and list times against the local clock.
 
 ## Wolf facb8e0 and Linux evdev 1.0.1
 
 Checked 2026-12-30. Wolf creates Xbox, DualSense and Switch pads in `src/moonlight-server/control/input_handler.cpp:109`, `:125` and `:155`. It publishes device events at `:194` and `:648`. Lines 669 through 681 pass the button mask and sticks to Inputtino. Wolf uses Start, Up and the right shoulder for its own shortcut.
 
-Wolf defines the Xbox layout in `src/moonlight-protocol/moonlight/control.hpp:72` through line 99. The menu uses the corresponding Linux gamepad positions.
+Moonlight sends buttons by position. Wolf defines the flags in `src/moonlight-protocol/moonlight/control.hpp:72` through line 99. Wolf pins Inputtino fd136cf in `src/core/CMakeLists.txt:55`. See `joypad_nintendo.cpp:148`. The runner reads the vendor from `EVIOCGID`.
 
-| Control | Wolf flag | Linux code |
-| --- | --- | --- |
-| Select | BACK 0x0020 | BTN_SELECT 0x13a |
-| Right shoulder | RIGHT_BUTTON 0x0200 | BTN_TR 0x137 |
-| Bottom | A 0x1000 | BTN_SOUTH 0x130 |
-| Right | B 0x2000 | BTN_EAST 0x131 |
+| Control | Wolf flag | Xbox and DualSense | Switch (0x057e) |
+| --- | --- | --- | --- |
+| Select | BACK 0x0020 | BTN_SELECT 0x13a | BTN_SELECT 0x13a |
+| Right shoulder | RIGHT_BUTTON 0x0200 | BTN_TR 0x137 | BTN_TR 0x137 |
+| Bottom (Choose) | A 0x1000 | BTN_SOUTH 0x130 | BTN_EAST 0x131 |
+| Right (Back) | B 0x2000 | BTN_EAST 0x131 | BTN_SOUTH 0x130 |
 
-Wolf pins Inputtino fd136cf in `src/core/CMakeLists.txt:55`. The Wolf checkout omits its implementation. The test at `tests/platforms/linux/inputtino.cpp:333` leaves button presses untested. The final device mapping still needs a live check. The runner reads the left stick on ABS_X and ABS_Y. It accepts both ABS_HAT0 axes and direction buttons.
+DualSense uses the same codes as Xbox through the kernel driver. We have not run it. The left stick uses ABS_X and ABS_Y. The menu accepts both ABS_HAT0 axes and direction buttons.
 
 ## Display
 
 Wayland core v1 and wlr layer shell v1 on Sway 1.9, checked 2026-12-30. The runner connects to the game display. A missing display or layer shell disables the menu and logs the reason. The overlay has no keyboard focus and an empty input region. Each output size change gets a new frame. A closed layer or lost connection closes the menu. The next opening uses a new connection.
 
-The shared buffer uses premultiplied ARGB8888. Every pixel has alpha below 255. The runner never sets an opaque region. Sway can stop frame callbacks to a fully covered game. RetroArch then stops processing commands.
+Linux uses memfd for each frame. This avoids the size limit of `/dev/shm` at 4K. The shared buffer uses premultiplied ARGB8888. Every pixel has alpha below 255. The runner never sets an opaque region. Sway can stop frame callbacks to a fully covered game. RetroArch then stops processing commands.
 
 ## Checks
 
 Build with Go 1.26 or newer. To inspect the screens, set `IGLO_MENU_FRAMES` to an output directory and run `go test -count=1 -run TestFrames ./internal/gamemenu`. This writes transparent PNG files at 1920 by 1080 and 1280 by 720.
 
-For a host test, use a copied profile. Check the button codes and release order. Open the menu over a moving game. Save, load and resume. Repeat with a TV pause. Unplug the pad while the menu is open. Check that the game resumes when no TV pause remains.
+For a host test, use a copied profile. Check the button codes and release order. Open the menu over a moving game. Save, load and resume. Repeat with a TV pause. Unplug the pad while the menu is open. Check that the game stays paused. Connect a pad and select Resume without using the chord. Check that the game runs again.

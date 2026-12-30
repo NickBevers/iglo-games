@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -154,7 +155,7 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 			}
 		}
 		if c.Menu != nil {
-			go c.Menu(context.WithValue(ctx, menuKey{}, true), s, stop)
+			go s.runMenu(context.WithValue(ctx, menuKey{}, true), c, stop)
 		}
 		s.serve()
 		finished <- nil
@@ -222,4 +223,21 @@ func (s *Session) save(ctx context.Context, kind checkpoint.Kind, name string) (
 		return checkpoint.Entry{}, err
 	}
 	return s.store.Add(s.game, s.slot+suffix, kind, name, s.core, time.Now())
+}
+
+func (s *Session) runMenu(menu context.Context, c Config, stop context.CancelFunc) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("Game menu disabled. %q", fmt.Sprint(v))
+			for menu.Err() == nil {
+				if _, err := s.SetPaused(menu, false); err == nil {
+					return
+				}
+				if delay(menu, time.Second) != nil {
+					return
+				}
+			}
+		}
+	}()
+	c.Menu(menu, s, stop)
 }

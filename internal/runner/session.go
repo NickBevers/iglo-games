@@ -170,6 +170,16 @@ func (s *Session) List(ctx context.Context) ([]checkpoint.Entry, error) {
 type menuKey struct{}
 
 func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
+	return s.setPaused(ctx, pause, false)
+}
+
+// Resume lets the player release both pauses from the menu.
+func (s *Session) Resume(ctx context.Context) error {
+	_, err := s.setPaused(ctx, false, true)
+	return err
+}
+
+func (s *Session) setPaused(ctx context.Context, pause, resume bool) (bool, error) {
 	menu, _ := ctx.Value(menuKey{}).(bool)
 	timeout := 3 * time.Second
 	if menu {
@@ -178,7 +188,7 @@ func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
 	return operate(s, ctx, timeout, func(ctx context.Context) (bool, error) {
 		owner, other := &s.tvPaused, s.menuPaused
 		if menu {
-			owner, other = &s.menuPaused, s.tvPaused
+			owner, other = &s.menuPaused, s.tvPaused && !resume
 		}
 		want := playing
 		if pause || other {
@@ -199,6 +209,9 @@ func (s *Session) SetPaused(ctx context.Context, pause bool) (bool, error) {
 			if err := s.waitStatus(ctx, want); err != nil {
 				return false, err
 			}
+		}
+		if menu && resume {
+			s.tvPaused = false
 		}
 		*owner = pause
 		return want == paused, nil

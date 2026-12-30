@@ -710,13 +710,42 @@ func TestMenuAndTVPause(t *testing.T) {
 			pause(menu, false, true)
 			pause(menu, true, true)
 			pause(tv, false, true)
+			pause(tv, true, true)
 			check(t, s.Load(menu, e.ID))
 			entries, err := s.List(menu)
 			check(t, err)
 			if len(entries) != 2 || entries[0].Kind != checkpoint.Undo || entries[1].ID != e.ID {
 				t.Fatal(entries)
 			}
+			check(t, s.Resume(menu))
+			pause(menu, false, false)
+			pause(tv, true, true)
+			pause(menu, true, true)
+			check(t, s.Resume(menu))
 			pause(menu, false, false)
 		})
+	}
+}
+
+func TestMenuPanic(t *testing.T) {
+	c := fakeConfig(t, "play")
+	started := make(chan struct{})
+	c.Menu = func(ctx context.Context, s *Session, _ context.CancelFunc) {
+		if _, err := s.SetPaused(ctx, true); err != nil {
+			t.Error(err)
+		}
+		close(started)
+		panic("menu")
+	}
+	s, stop := startSession(t, c)
+	defer stop()
+	<-started
+	for {
+		got, err := s.SetPaused(t.Context(), false)
+		check(t, err)
+		if !got && s.life.Err() == nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

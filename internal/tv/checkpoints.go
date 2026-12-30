@@ -18,7 +18,7 @@ type checkpointBroker interface {
 	DeleteCheckpoint(context.Context, string, string, string) error
 	SaveCheckpoint(context.Context, string, string, string) (broker.Checkpoint, error)
 	LoadCheckpoint(context.Context, string, string, string) error
-	Pause(context.Context, string, string, bool) error
+	Pause(context.Context, string, string, bool) (bool, error)
 }
 
 // Accept one object. Reject duplicate fields, null and trailing data.
@@ -165,7 +165,8 @@ func (s *Service) checkpointRoutes(client LaunchBroker) {
 		if !body(w, r, true, map[string]any{"paused": &paused}) {
 			return trial.ErrRequest
 		}
-		if err := c.Pause(r.Context(), d, id, paused); err != nil {
+		paused, err := c.Pause(r.Context(), d, id, paused)
+		if err != nil {
 			return err
 		}
 		reply(w, 200, map[string]bool{"paused": paused})

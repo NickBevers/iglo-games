@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"os"
-	"runtime"
 	"time"
 )
 
@@ -14,6 +12,7 @@ type Window struct {
 	*client
 	surface, layer uint32
 	size           image.Point
+	frame          *image.RGBA
 	events         chan event
 	done           chan struct{}
 }
@@ -32,6 +31,12 @@ func Show(ctx context.Context, paint func(*image.RGBA)) (*Window, error) {
 		return nil, err
 	}
 	w := &Window{client: c, events: make(chan event, 16), done: make(chan struct{})}
+	shown := false
+	defer func() {
+		if !shown {
+			c.sock.Close()
+		}
+	}()
 	w.create()
 	c.sock.SetReadDeadline(time.Now().Add(2 * time.Second))
 	for c.err == nil && w.size.X == 0 {
@@ -40,15 +45,14 @@ func Show(ctx context.Context, paint func(*image.RGBA)) (*Window, error) {
 			err = w.handle(e, paint)
 		}
 		if err != nil {
-			c.sock.Close()
 			return nil, err
 		}
 	}
 	if c.err != nil {
-		c.sock.Close()
 		return nil, c.err
 	}
 	c.sock.SetReadDeadline(time.Time{})
+	shown = true
 	go w.read()
 	return w, nil
 }
@@ -121,21 +125,17 @@ func (w *Window) handle(e event, paint func(*image.RGBA)) error {
 // Use a fresh file for each change. After commit the compositor keeps
 // its own reference. No writer can overwrite a frame still in use.
 func (w *Window) Draw(paint func(*image.RGBA)) error {
-	img := image.NewRGBA(image.Rectangle{Max: w.size})
+	if w.frame == nil || w.frame.Bounds().Size() != w.size {
+		w.frame = image.NewRGBA(image.Rectangle{Max: w.size})
+	}
+	img := w.frame
 	paint(img)
 	argb(img.Pix)
-	dir := ""
-	if runtime.GOOS == "linux" {
-		dir = "/dev/shm"
-	}
-	f, err := os.CreateTemp(dir, "iglo-menu-*")
+	f, err := buffer()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err = os.Remove(f.Name()); err != nil {
-		return err
-	}
 	if _, err = f.Write(img.Pix); err != nil {
 		return err
 	}

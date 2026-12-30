@@ -56,9 +56,10 @@ type command struct {
 }
 
 type response struct {
-	OK    bool   `json:"ok,omitempty"`
-	ID    string `json:"id,omitempty"`
-	Error string `json:"error,omitempty"`
+	OK     bool   `json:"ok,omitempty"`
+	Paused *bool  `json:"paused,omitempty"`
+	ID     string `json:"id,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // Both ends use the same encoder. Reject alternate keys, duplicates and null.
@@ -85,21 +86,23 @@ func (c *Control) Serve(ctx context.Context) {
 			return
 		}
 		s := c.session.Load()
-		var id string
+		r := response{OK: true}
 		var err error
 		switch {
 		case q.Op == "save" && q.ID == "" && q.Paused == nil:
 			var entry checkpoint.Entry
 			entry, err = s.Save(ctx, q.Name)
-			id = entry.ID
+			r.ID = entry.ID
 		case q.Op == "load" && ValidCheckpoint(q.ID) && q.Name == "" && q.Paused == nil:
 			err = s.Load(ctx, q.ID)
 		case q.Op == "pause" && q.Paused != nil && q.Name == "" && q.ID == "":
-			_, err = s.SetPaused(ctx, *q.Paused)
+			var paused bool
+			paused, err = s.SetPaused(ctx, *q.Paused)
+			r.Paused = &paused
 		default:
 			return
 		}
-		r := response{OK: true, ID: id}
+
 		if err != nil {
 			if errors.Is(err, runner.ErrNoSession) {
 				err = ErrUnavailable
@@ -119,53 +122,53 @@ func (c *Control) Serve(ctx context.Context) {
 }
 
 // Never wait for the stream while holding the lease lock.
-func (c *Control) call(ctx context.Context, q command) (string, error) {
+func (c *Control) call(ctx context.Context, q command) (response, error) {
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return response{}, ctx.Err()
 	case c.busy <- struct{}{}:
 	}
 	if err := ctx.Err(); err != nil {
 		<-c.busy
-		return "", err
+		return response{}, err
 	}
 	type result struct {
-		id  string
-		err error
+		reply response
+		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
 		defer func() { <-c.busy }()
-		id, err := c.exchange(q)
-		done <- result{id, err}
+		reply, err := c.exchange(q)
+		done <- result{reply, err}
 	}()
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return response{}, ctx.Err()
 	case r := <-done:
-		return r.id, r.err
+		return r.reply, r.err
 	}
 }
 
-func (c *Control) exchange(q command) (string, error) {
+func (c *Control) exchange(q command) (response, error) {
 	var r response
 	if c.conn.SetDeadline(time.Now().Add(c.timeout)) != nil || json.NewEncoder(c.conn).Encode(q) != nil || !c.read(&r) || c.reader.Buffered() != 0 {
 		c.conn.Close()
-		return "", runner.ErrHost
+		return response{}, runner.ErrHost
 	}
-	if r.OK && r.Error == "" {
+	if r.OK && (r.Paused == nil || q.Op == "pause") && r.Error == "" {
 		if q.Op == "save" && ValidCheckpoint(r.ID) || q.Op != "save" && r.ID == "" {
-			return r.ID, nil
+			return r, nil
 		}
-	} else if !r.OK && r.ID == "" {
+	} else if !r.OK && r.Paused == nil && r.ID == "" {
 		for _, err := range controlErrors {
 			if r.Error == err.Error() {
-				return "", err
+				return response{}, err
 			}
 		}
 	}
 	c.conn.Close()
-	return "", runner.ErrHost
+	return response{}, runner.ErrHost
 }
 
 func (l *Lease) disconnect() {
@@ -191,7 +194,8 @@ func (l *Lease) Control(device, id string) (*Control, error) {
 }
 
 func (c *Control) Save(ctx context.Context, name string) (string, error) {
-	return c.call(ctx, command{Op: "save", Name: name})
+	r, err := c.call(ctx, command{Op: "save", Name: name})
+	return r.ID, err
 }
 func (c *Control) Load(ctx context.Context, id string) error {
 	if !ValidCheckpoint(id) {
@@ -200,9 +204,12 @@ func (c *Control) Load(ctx context.Context, id string) error {
 	_, err := c.call(ctx, command{Op: "load", ID: id})
 	return err
 }
-func (c *Control) Pause(ctx context.Context, paused bool) error {
-	_, err := c.call(ctx, command{Op: "pause", Paused: &paused})
-	return err
+func (c *Control) Pause(ctx context.Context, paused bool) (bool, error) {
+	r, err := c.call(ctx, command{Op: "pause", Paused: &paused})
+	if r.Paused != nil {
+		return *r.Paused, err
+	}
+	return paused, err
 }
 
 // LaunchOptions accepts an optional checkpoint followed by the save variant.

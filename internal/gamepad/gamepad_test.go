@@ -119,10 +119,134 @@ func TestLostPadAndGrabFailure(t *testing.T) {
 			f.expect(t, "grab", "hide", "resume")
 		} else {
 			c.remove(p)
-			f.expect(t, "grab", "removed", "hide", "resume")
+			f.expect(t, "grab", "removed", "lost")
+			next := &pad{device: f}
+			c.step(next, buttons(south), at(10))
+			f.expect(t, "grab", "removed", "lost")
+			c.step(next, sample{}, at(20))
+			c.step(next, buttons(east), at(30))
+			c.step(next, sample{}, at(40))
+			f.expect(t, "grab", "removed", "lost", "grab", "connected", "ungrab", "hide", "resume")
 		}
 		if c.owner != nil || c.grabbed {
 			t.Fatal("pad still held")
 		}
+	}
+}
+
+func (f *fake) Disconnected(lost bool) error {
+	if lost {
+		f.calls = append(f.calls, "lost")
+	} else {
+		f.calls = append(f.calls, "connected")
+	}
+	return nil
+}
+
+type changing struct {
+	*fake
+	next sample
+}
+
+func (d *changing) read() (sample, error) { return d.next, nil }
+
+func TestRestAtHandoff(t *testing.T) {
+	for _, code := range []int{0, 1, 2, 3, 4, 5, 16, 17} {
+		d := &changing{fake: &fake{}}
+		p := &pad{device: d}
+		c := controller{menu: d, owner: p}
+		a := absInfo{min: 0, max: 800, value: 400}
+		if code == 2 || code == 5 {
+			a.value = 0
+		}
+		if code >= 16 {
+			a.min, a.max, a.value = -1, 1, 0
+		}
+		var rest sample
+		rest.axis(code, a)
+		a.value = a.max
+		d.next.axis(code, a)
+		c.step(p, rest, at(0))
+		d.expect(t)
+		c.step(p, d.next, at(8))
+		d.expect(t)
+		d.next = rest
+		c.step(p, rest, at(16))
+		d.expect(t, "grab")
+		c.closing = true
+		d.next.axis(code, a)
+		c.step(p, rest, at(20))
+		d.expect(t, "grab")
+		c.step(p, d.next, at(24))
+		d.expect(t, "grab")
+		d.next = rest
+		c.step(p, rest, at(32))
+		d.expect(t, "grab", "ungrab", "hide", "resume")
+	}
+}
+
+func TestDrift(t *testing.T) {
+	var p pad
+	for _, v := range []int32{300, 500, 550} {
+		var s sample
+		s.axis(3, absInfo{max: 800, value: v, flat: 150})
+		if !p.rest(s, at(0)) {
+			t.Fatal(v)
+		}
+	}
+	var s sample
+	s.axis(3, absInfo{max: 800, value: 551})
+	if p.rest(s, at(10)) || p.rest(buttons(south), at(2010)) || p.rest(s, at(2020)) {
+		t.Fatal("button reset")
+	}
+	s.axis(3, absInfo{max: 800, value: 552})
+	if p.rest(s, at(4020)) || p.rest(s, at(6019)) || !p.rest(s, at(6020)) {
+		t.Fatal("drift")
+	}
+}
+
+func TestQueuedTaps(t *testing.T) {
+	for _, vendor := range []int{0, 0x057e} {
+		f := &fake{}
+		p := &pad{device: f, vendor: vendor}
+		var q queue
+		c := controller{menu: f, owner: p, grabbed: true}
+		var s sample
+		for range 2 {
+			q.event(&s, 1, 0x221, 1)
+			q.event(&s, 1, 0x221, 0)
+		}
+		c.step(p, s, at(0))
+		s = sample{}
+		q.event(&s, 1, south, 1)
+		q.event(&s, 0, 3, 0)
+		q.event(&s, 1, east, 1)
+		q.event(&s, 0, 0, 0)
+		c.step(p, s, at(10))
+		c.step(p, buttons(south), at(20))
+		want := Choose
+		if vendor != 0 {
+			want = Back
+		}
+		if !reflect.DeepEqual(f.actions, []Action{Down, Down, want}) {
+			t.Fatal(f.actions)
+		}
+	}
+}
+
+func TestTriggerAndHatStayHeld(t *testing.T) {
+	for _, code := range []int{2, 5, 16, 17} {
+		var p pad
+		var s sample
+		s.axis(code, absInfo{max: 800, value: 800})
+		if p.rest(s, at(0)) || p.rest(s, at(2000)) {
+			t.Fatal(code)
+		}
+	}
+}
+
+func TestSwitchChoose(t *testing.T) {
+	if buttons(east).action(0x057e) != Choose || buttons(south).action(0x057e) != Back {
+		t.Fatal("Switch layout")
 	}
 }

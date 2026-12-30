@@ -46,9 +46,9 @@ func (h *checkpointHost) LoadCheckpoint(_ context.Context, d, l, id string) erro
 	h.id = id
 	return checkpoint.ErrCore
 }
-func (h *checkpointHost) Pause(_ context.Context, d, l string, p bool) error {
+func (h *checkpointHost) Pause(_ context.Context, d, l string, p bool) (bool, error) {
 	h.paused = p
-	return nil
+	return true, nil
 }
 
 func TestCheckpointPackets(t *testing.T) {
@@ -65,7 +65,10 @@ func TestCheckpointPackets(t *testing.T) {
 	if got := send("delete tv " + game + " " + cid); got != "checkpoint_missing" || h.id != cid {
 		t.Fatal(got)
 	}
-	if got := send("pause tv " + reservationID + " true"); got != "ok" || !h.paused {
+	if got := send("pause tv " + reservationID + " true"); got != "ok true" || !h.paused {
+		t.Fatal(got)
+	}
+	if got := send("pause tv " + reservationID + " false"); got != "ok true" || h.paused {
 		t.Fatal(got)
 	}
 	list := send("checkpoints tv " + game)

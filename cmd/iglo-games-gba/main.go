@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/NickBevers/iglo-games/internal/gamemenu"
 	"github.com/NickBevers/iglo-games/internal/runner"

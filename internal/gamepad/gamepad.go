@@ -33,14 +33,21 @@ func (k keys) supported() bool   { return k.has(selectKey) && k.has(shoulder) }
 
 type sample struct {
 	keys
-	x, y int
+	x, y    int
+	offsets [6]int64
+	held    bool
+	events  []keyEvent
 }
 
-func (s sample) action() Action {
+func (s sample) action(vendor int) Action {
+	choose, back := south, east
+	if vendor == 0x057e {
+		choose, back = back, choose
+	}
 	switch {
-	case s.has(east):
+	case s.has(back):
 		return Back
-	case s.has(south):
+	case s.has(choose):
 		return Choose
 	case s.has(0x220) || s.y < 0:
 		return Up
@@ -91,26 +98,31 @@ type device interface {
 type pad struct {
 	device
 	chord
+	vendor   int
+	since    time.Time
+	offsets  [6]int64
+	previous keys
 }
 
 type Menu interface {
 	Open() error
 	Poll() error
+	Disconnected(bool) error
 	Press(Action) bool
 	Close()
 }
 
 type controller struct {
-	menu             Menu
-	now              func() time.Time
-	owner            *pad
-	grabbed, closing bool
-	ignore, repeat   time.Time
-	last             Action
+	menu                      Menu
+	now                       func() time.Time
+	owner                     *pad
+	grabbed, closing, waiting bool
+	ignore, repeat            time.Time
+	last                      Action
 }
 
 func (c *controller) finish() {
-	if c.owner == nil {
+	if c.owner == nil && !c.waiting {
 		return
 	}
 	if c.grabbed {
@@ -118,36 +130,39 @@ func (c *controller) finish() {
 			c.owner.close()
 		}
 	}
-	c.owner.chord = chord{}
-	c.menu.Close()
+	if c.owner != nil {
+		c.owner.chord = chord{}
+	}
 	*c = controller{menu: c.menu, now: c.now}
+	c.menu.Close()
 }
 
 func (c *controller) step(p *pad, s sample, now time.Time) {
-	if c.owner != p {
+	if c.owner != p && !c.waiting {
 		if p.update(now, s.keys) && c.owner == nil {
 			if err := c.menu.Open(); err != nil {
 				log.Printf("Cannot open game menu. %v", err)
 				return
 			}
 			c.owner = p
+			p.since = time.Time{}
 			c.ignore = c.now().Add(500 * time.Millisecond)
 		}
 		return
 	}
-	if !c.closing {
+	if !c.closing && !c.waiting {
 		if err := c.menu.Poll(); err != nil {
 			log.Printf("Game menu closed. %v", err)
 			c.closing = true
 		}
 	}
 	if c.closing || !c.grabbed {
-		if s != (sample{}) {
+		if !p.rest(s, now) {
 			return
 		}
 		// Poll may have redrawn the menu. Check again at the handoff.
 		current, err := p.read()
-		if err != nil || current != (sample{}) {
+		if err != nil || !p.rest(current, now) {
 			return
 		}
 		if c.closing {
@@ -155,14 +170,52 @@ func (c *controller) step(p *pad, s sample, now time.Time) {
 			return
 		}
 		if err := p.grab(true); err != nil {
+			if c.waiting {
+				return
+			}
 			log.Printf("Cannot grab game controller. %v", err)
 			c.finish()
 			return
 		}
 		c.grabbed = true
+		if c.waiting {
+			c.owner, c.waiting, c.last = p, false, None
+			c.ignore = time.Time{}
+			if c.menu.Disconnected(false) != nil {
+				c.finish()
+			}
+		}
+		p.previous = keys{}
+		p.since = time.Time{}
 		return
 	}
-	a := s.action()
+	// Ignore a steady worn stick until it moves.
+	if p.offsets[0] != 0 && p.offsets[0] == s.offsets[0] && !s.held {
+		s.x = 0
+	} else {
+		p.offsets[0] = 0
+	}
+	if p.offsets[1] != 0 && p.offsets[1] == s.offsets[1] && !s.held {
+		s.y = 0
+	} else {
+		p.offsets[1] = 0
+	}
+	for _, e := range s.events {
+		if e.down {
+			p.previous[e.code/8] |= 1 << (e.code % 8)
+		} else {
+			p.previous[e.code/8] &^= 1 << (e.code % 8)
+		}
+		c.input(sample{keys: p.previous, x: s.x, y: s.y}.action(p.vendor), now)
+		if c.closing {
+			return
+		}
+	}
+	p.previous = s.keys
+	c.input(s.action(p.vendor), now)
+}
+
+func (c *controller) input(a Action, now time.Time) {
 	if now.Before(c.ignore) {
 		c.last = a
 		c.repeat = c.ignore.Add(350 * time.Millisecond)
@@ -185,7 +238,14 @@ func (c *controller) remove(p *pad) {
 	p.close()
 	if c.owner == p {
 		c.grabbed = false
-		c.finish()
+		if c.closing {
+			c.finish()
+			return
+		}
+		c.owner, c.waiting = nil, true
+		if c.menu.Disconnected(true) != nil {
+			c.finish()
+		}
 	}
 }
 
@@ -194,9 +254,10 @@ func Run(ctx context.Context, m Menu) {
 	c := controller{menu: m, now: time.Now}
 	defer func() {
 		for _, p := range pads {
-			c.remove(p)
+			p.close()
 		}
 	}()
+	defer c.finish()
 	ticker := time.NewTicker(8 * time.Millisecond)
 	defer ticker.Stop()
 	var next time.Time
@@ -208,6 +269,9 @@ func Run(ctx context.Context, m Menu) {
 				log.Print("No compatible game controller. Waiting for one.")
 			}
 			next = now.Add(time.Second)
+		}
+		if c.waiting && c.menu.Poll() != nil {
+			c.finish()
 		}
 		for path, p := range pads {
 			s, err := p.read()

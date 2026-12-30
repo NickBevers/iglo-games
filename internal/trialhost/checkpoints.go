@@ -181,10 +181,10 @@ func (s *Supervisor) LoadCheckpoint(ctx context.Context, device, launch, id stri
 	return c.Load(ctx, id)
 }
 
-func (s *Supervisor) Pause(ctx context.Context, device, launch string, paused bool) error {
+func (s *Supervisor) Pause(ctx context.Context, device, launch string, paused bool) (bool, error) {
 	c, _, err := s.running(device, launch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return c.Pause(ctx, paused)
 }

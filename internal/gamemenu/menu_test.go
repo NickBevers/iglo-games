@@ -1,6 +1,7 @@
 package gamemenu
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ type fake struct {
 	err      error
 }
 
+func (f *fake) Resume(context.Context) error                      { f.paused = false; return nil }
 func (f *fake) SetPaused(_ context.Context, b bool) (bool, error) { f.paused = b; return b, nil }
 func (f *fake) Save(_ context.Context, s string) (checkpoint.Entry, error) {
 	f.name = s
@@ -123,6 +125,10 @@ func TestList(t *testing.T) {
 		if !m.press(gamepad.Down, gamepad.Choose) || f.id != fmt.Sprint(n-1) || !f.paused {
 			t.Fatal("load")
 		}
+		m.resume()
+		if f.paused {
+			t.Fatal("load kept TV pause")
+		}
 	}
 }
 func TestQuit(t *testing.T) {
@@ -212,5 +218,40 @@ func TestUnavailableDisplay(t *testing.T) {
 	m := menu{ctx: t.Context(), session: f}
 	if m.Open() == nil || f.paused {
 		t.Fatal("failed display left session paused")
+	}
+}
+
+func BenchmarkSelection1080(b *testing.B) {
+	var m menu
+	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	m.draw(img)
+	for b.Loop() {
+		m.focus = 1 - m.focus
+		m.draw(img)
+	}
+}
+
+func TestCachedFrame(t *testing.T) {
+	for name, m := range screens() {
+		img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+		m.draw(img)
+		m.focus = 1
+		if name == "save" {
+			m.name = "A"
+		}
+		if name == "home" {
+			m.notice = "Controller disconnected. Connect one to continue."
+		}
+		if name == "list" {
+			m.focus = 5
+		}
+		m.draw(img)
+		fresh := screens()[name]
+		fresh.focus, fresh.name, fresh.notice = m.focus, m.name, m.notice
+		want := image.NewRGBA(img.Bounds())
+		fresh.draw(want)
+		if !bytes.Equal(img.Pix, want.Pix) {
+			t.Fatal(name)
+		}
 	}
 }

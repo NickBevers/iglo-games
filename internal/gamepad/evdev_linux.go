@@ -10,13 +10,9 @@ import (
 // overflow or a slow checkpoint cannot leave a button down.
 type evdev struct {
 	fd   int
-	axes []axis
+	axes []int
+	queue
 }
-type axis struct {
-	code      int
-	low, high int32
-}
-type absInfo struct{ value, min, max, fuzz, flat, resolution int32 }
 
 func (d *evdev) get(code int, size uintptr, data unsafe.Pointer) error {
 	_, _, err := syscall.Syscall(syscall.SYS_IOCTL, uintptr(d.fd), 0x80004500|size<<16|uintptr(code), uintptr(data))
@@ -59,40 +55,57 @@ func discover(pads map[string]*pad) {
 			d.close()
 			continue
 		}
-		for _, code := range []int{0, 1, 16, 17} {
+		var id [4]uint16
+		if d.get(2, unsafe.Sizeof(id), unsafe.Pointer(&id)) != nil {
+			d.close()
+			continue
+		}
+		for _, code := range []int{0, 1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23} {
 			var a absInfo
 			if d.get(0x40+code, unsafe.Sizeof(a), unsafe.Pointer(&a)) == nil && a.max > a.min {
-				delta := (a.max - a.min) / 4
-				d.axes = append(d.axes, axis{code, a.min + delta, a.max - delta})
+				d.axes = append(d.axes, code)
 			}
 		}
-		pads[path] = &pad{device: d}
+		pads[path] = &pad{device: d, vendor: int(id[1])}
 	}
 }
 
 func (d *evdev) read() (sample, error) {
 	var s sample
+	type event struct {
+		stamp      syscall.Timeval
+		kind, code uint16
+		value      int32
+	}
+	var events [64]event
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(&events)), int(unsafe.Sizeof(events)))
+	for {
+		n, err := syscall.Read(d.fd, buf)
+		if err == syscall.EAGAIN {
+			break
+		}
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return s, err
+		}
+		if n == 0 {
+			return s, syscall.ENODEV
+		}
+		for _, e := range events[:n/int(unsafe.Sizeof(event{}))] {
+			d.event(&s, int(e.kind), int(e.code), int(e.value))
+		}
+	}
 	if err := d.get(0x18, unsafe.Sizeof(s.keys), unsafe.Pointer(&s.keys)); err != nil {
 		return s, err
 	}
 	for _, ax := range d.axes {
 		var a absInfo
-		if err := d.get(0x40+ax.code, unsafe.Sizeof(a), unsafe.Pointer(&a)); err != nil {
+		if err := d.get(0x40+ax, unsafe.Sizeof(a), unsafe.Pointer(&a)); err != nil {
 			return s, err
 		}
-		v := 0
-		if a.value <= ax.low {
-			v = -1
-		} else if a.value >= ax.high {
-			v = 1
-		} else {
-			continue
-		}
-		if ax.code%2 == 0 {
-			s.x = v
-		} else {
-			s.y = v
-		}
+		s.axis(ax, a)
 	}
 	return s, nil
 }

@@ -15,6 +15,7 @@ import (
 )
 
 type Session interface {
+	Resume(context.Context) error
 	SetPaused(context.Context, bool) (bool, error)
 	List(context.Context) ([]checkpoint.Entry, error)
 	Save(context.Context, string) (checkpoint.Entry, error)
@@ -34,6 +35,7 @@ const (
 var choices = []string{"Resume", "Save checkpoint", "Load checkpoint", "Quit game"}
 
 type menu struct {
+	cache                     renderCache
 	ctx                       context.Context
 	session                   Session
 	stop                      context.CancelFunc
@@ -42,7 +44,7 @@ type menu struct {
 	focus, index              int
 	entries                   []checkpoint.Entry
 	name, defaultName, notice string
-	quitting                  bool
+	quitting, play            bool
 }
 
 func Run(ctx context.Context, s Session, stop context.CancelFunc) {
@@ -70,7 +72,13 @@ func (m *menu) Open() error {
 
 func (m *menu) resume() {
 	for m.ctx.Err() == nil {
-		if _, err := m.session.SetPaused(m.ctx, false); err == nil {
+		var err error
+		if m.play {
+			err = m.session.Resume(m.ctx)
+		} else {
+			_, err = m.session.SetPaused(m.ctx, false)
+		}
+		if err == nil {
 			return
 		}
 		select {
@@ -82,12 +90,23 @@ func (m *menu) resume() {
 }
 
 func (m *menu) Close() {
-	m.window.Close()
+	w := m.window
+	m.window = nil
+	m.cache = renderCache{}
+	w.Close()
 	if m.quitting {
 		m.stop()
 		return
 	}
 	m.resume()
+}
+
+func (m *menu) Disconnected(lost bool) error {
+	m.notice = ""
+	if lost {
+		m.notice = "Controller disconnected. Connect one to continue."
+	}
+	return m.window.Draw(m.draw)
 }
 
 func (m *menu) Poll() error { return m.window.Poll(m.draw) }
@@ -105,6 +124,7 @@ func (m *menu) Press(a gamepad.Action) bool {
 func (m *menu) back() bool {
 	switch m.view {
 	case home:
+		m.play = true
 		return true
 	case keyboard:
 		m.view, m.focus = home, 1
@@ -145,6 +165,7 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 	case home:
 		switch m.focus {
 		case 0:
+			m.play = true
 			return true
 		case 1:
 			m.view, m.focus, m.defaultName = keyboard, submit, now.Local().Format("15:04")
@@ -178,6 +199,7 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 			m.notice = problem(err, "Could not load this checkpoint.")
 			return false
 		}
+		m.play = true
 		return true
 	}
 	return false
