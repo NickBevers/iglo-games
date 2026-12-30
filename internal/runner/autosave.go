@@ -19,6 +19,8 @@ network_cmd_enable = "false"
 config_save_on_exit = "false"
 savestate_auto_save = "false"
 savestate_auto_load = "false"
+pause_nonactive = "false"
+input_pause_toggle = "nul"
 `
 
 // The direct host's RetroArch v1.22.2 only saves to the current manual slot

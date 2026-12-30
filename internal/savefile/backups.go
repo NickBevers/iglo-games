@@ -12,8 +12,10 @@ import (
 )
 
 const Limit = 50
+const damagedLimit = 5
 const maxJSON = 1024
 
+var damagedName = regexp.MustCompile(`^damaged-[A-Z2-7]{26}\.srm$`)
 var identifier = regexp.MustCompile("^[A-Za-z0-9-]{1,64}$")
 var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 
@@ -85,7 +87,7 @@ func capacity(d *os.Root) error {
 	}
 	n := 0
 	for _, name := range files {
-		if strings.HasSuffix(name, ".srm") {
+		if strings.HasSuffix(name, ".srm") && !damagedName.MatchString(name) {
 			n++
 			if n >= Limit {
 				return ErrLimit
@@ -184,19 +186,8 @@ func (s Store) Restore(id string) error {
 		if err != nil {
 			return err
 		}
-		if err = capacity(d); err != nil {
+		if err = s.keepDamaged(d, old); err != nil {
 			return err
-		}
-		name := "damaged-" + rand.Text() + ".srm"
-		if err = s.stage(d, "backup", name, old.Data, old.info); err != nil {
-			return err
-		}
-		if err = s.commitBackup(d); err != nil {
-			return err
-		}
-		saved, e := read(d, name, len(old.Data))
-		if e != nil || saved.Digest() != old.Digest() || !s.current(d, "save-backups", s.Game) {
-			return ErrBackup
 		}
 		return s.swap(old, selected.Data, true)
 	}
@@ -205,4 +196,64 @@ func (s Store) Restore(id string) error {
 	}
 	_, err = s.Replace(old, selected.Data, m.Event, "restore")
 	return err
+}
+
+func (s Store) keepDamaged(d *os.Root, old Snapshot) error {
+	files, err := names(d)
+	if err != nil {
+		return err
+	}
+	var copies []os.FileInfo
+	for _, name := range files {
+		if !damagedName.MatchString(name) {
+			continue
+		}
+		info, err := d.Lstat(name)
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() && info.Size() < int64(s.Size) {
+			copies = append(copies, info)
+		}
+	}
+	name := "damaged-" + rand.Text() + ".srm"
+	duplicate := false
+	if len(copies) >= damagedLimit {
+		sort.Slice(copies, func(i, j int) bool { return copies[i].ModTime().Before(copies[j].ModTime()) })
+		name = copies[0].Name()
+		for _, info := range copies {
+			saved, err := read(d, info.Name(), len(old.Data))
+			if err == nil && saved.Digest() == old.Digest() {
+				name, duplicate = info.Name(), true
+				break
+			}
+		}
+	}
+	if !duplicate {
+		if err := s.stage(d, "backup", name, old.Data, old.info); err != nil {
+			return err
+		}
+	}
+	// Older versions could leave more than five damaged copies.
+	excess := len(copies) - damagedLimit
+	for _, info := range copies {
+		if excess <= 0 {
+			break
+		}
+		if info.Name() == name {
+			continue
+		}
+		if err := d.Remove(info.Name()); err != nil {
+			return err
+		}
+		excess--
+	}
+	if err := s.commitBackup(d); err != nil {
+		return err
+	}
+	saved, err := read(d, name, len(old.Data))
+	if err != nil || saved.Digest() != old.Digest() || !s.current(d, "save-backups", s.Game) {
+		return ErrBackup
+	}
+	return nil
 }

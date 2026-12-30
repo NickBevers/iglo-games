@@ -340,6 +340,9 @@ func TestSessionRefusedLoad(t *testing.T) {
 	c := fakeConfig(t, "play")
 	s, stop := startSession(t, c)
 	defer stop()
+	// Both refusals can finish before the fake installs its SIGTERM handler.
+	_, err := s.SetPaused(t.Context(), false)
+	check(t, err)
 	source := "saves/other"
 	check(t, os.WriteFile(c.Profile+"/"+source, []byte("other"), 0600))
 	e, err := s.store.Add(s.game, source, checkpoint.Manual, "", strings.Repeat("0", 64), time.Now())

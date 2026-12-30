@@ -29,6 +29,8 @@ if [ "$#" = 7 ]; then
     grep -q '^stdin_cmd_enable = "true"$' "$7"
     grep -q '^network_cmd_enable = "false"$' "$7"
     grep -q '^savestate_auto_load = "false"$' "$7"
+    grep -q '^pause_nonactive = "false"$' "$7"
+    grep -q '^input_pause_toggle = "nul"$' "$7"
     ! grep -q '^state_slot' "$7"
 fi
 `

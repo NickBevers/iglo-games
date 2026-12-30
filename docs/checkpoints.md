@@ -15,6 +15,8 @@ The profile stores state and JSON under `checkpoints/<game>/<id>` with extension
 
 During play the runner saves an undo checkpoint before each load. It skips this step only if the game has stayed paused since the last load. If the undo save fails, the runner refuses the load. Each game keeps its latest 10 undo checkpoints separately. The store records them as `undo`. The TV API reports them as `auto`. The main save and the event save have separate histories.
 
+Checkpoint sessions set `pause_nonactive = "false"` and `input_pause_toggle = "nul"`. This disables pausing on focus loss and the pause hotkey. A pause outside `SetPaused` can cause the next load to skip its undo checkpoint. RetroArch 1.22.2 defines these settings in `configuration.c` at lines 1770, 354 and 5088.
+
 The runner reserves slot 1000 for loads. The RetroArch menu can reach slots 0 through 999. The runner leaves those slots alone. RetroArch reads the file after it replies. The runner keeps it until the next load or emulator exit. Sessions without a load leave slot 1000 alone.
 
 Before loading, the runner copies the live `.srm` to `checkpoints/<game>/backups`. Only RetroArch writes the live file. The runner skips identical consecutive copies. It keeps the latest 50 first copies from sessions and the latest 10 other copies. If the file keeps changing during a copy, the load fails. If the file stays empty through all retries, the runner logs it once per session and continues the load. It keeps all existing copies and stores no empty file.

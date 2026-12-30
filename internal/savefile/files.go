@@ -91,7 +91,8 @@ func (s Store) child(parent *os.Root, name string, create os.FileInfo) (*os.Root
 	if create != nil {
 		target := create.Sys().(*syscall.Stat_t)
 		actual := info.Sys().(*syscall.Stat_t)
-		if made || actual.Uid != target.Uid || actual.Gid != target.Gid || s.chown != nil {
+		changeOwner := actual.Uid != target.Uid || s.chown != nil
+		if changeOwner {
 			if int(actual.Uid) != os.Geteuid() {
 				return nil, ErrChanged
 			}
@@ -106,6 +107,8 @@ func (s Store) child(parent *os.Root, name string, create os.FileInfo) (*os.Root
 			if err != nil {
 				return nil, err
 			}
+		}
+		if made || changeOwner {
 			if err = f.Sync(); err != nil {
 				return nil, err
 			}
@@ -133,7 +136,21 @@ func (s Store) dir(tree, sub string, create os.FileInfo) (*os.Root, error) {
 		return nil, err
 	}
 	defer p.Close()
-	return s.child(p, sub, create)
+	d, err := s.child(p, sub, create)
+	if err != nil {
+		return nil, err
+	}
+	// Restore also writes damaged copies through an existing backup directory.
+	if tree == "save-backups" && create == nil {
+		for _, folder := range []*os.Root{p, d} {
+			info, err := folder.Stat(".")
+			if err != nil || info.Mode() != os.ModeDir|0700 {
+				d.Close()
+				return nil, ErrUnsupported
+			}
+		}
+	}
+	return d, nil
 }
 
 func (s Store) current(d *os.Root, tree, sub string) bool {

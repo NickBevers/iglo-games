@@ -2,6 +2,7 @@ package savefile
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,23 +53,23 @@ func admission(profile string, work func() error, recovering bool) error {
 	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return ErrBusy
 	}
-	if recovering {
-		current, e := os.Lstat(path)
-		if e != nil || !os.SameFile(own, current) {
-			return ErrBusy
+	if !recovering {
+		if err := os.Link(lock, path); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
 		}
-	} else if err = os.Link(lock, path); errors.Is(err, os.ErrExist) {
-		return ErrBusy
-	} else if err != nil {
-		return err
 	}
-	if err = heal(profile); err == nil && !recovering {
+	// A marker linked to the lock we hold belongs to us or a dead edit.
+	current, e := os.Lstat(path)
+	if e != nil || !os.SameFile(own, current) {
+		return ErrBusy
+	}
+	if heal(profile) != nil {
+		log.Print("Event save cleanup failed")
+	}
+	if !recovering {
 		err = work()
 	}
-	if recovering && err != nil {
-		return err
-	}
-	current, e := os.Lstat(path)
+	current, e = os.Lstat(path)
 	if e != nil || !os.SameFile(own, current) {
 		return ErrChanged
 	}

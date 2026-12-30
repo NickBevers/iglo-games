@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func must(t *testing.T, err error) {
@@ -416,4 +418,134 @@ func TestDirectoryOwner(t *testing.T) {
 			t.Fatal(path)
 		}
 	}
+}
+
+func TestDirectoryGroup(t *testing.T) {
+	s := fixture(t)
+	d, err := os.OpenRoot(s.Profile)
+	must(t, err)
+	defer d.Close()
+	must(t, d.Mkdir("event-saves", 0700))
+	target, err := d.Stat(".")
+	must(t, err)
+	// Model a save with the same user and a different group.
+	target.Sys().(*syscall.Stat_t).Gid = 123456
+	s.fault = func(step string) error {
+		if step == "directory owner" {
+			t.Fatal("attempted to change the group")
+		}
+		return nil
+	}
+	child, err := s.child(d, "event-saves", target)
+	must(t, err)
+	child.Close()
+}
+
+func TestHealFailure(t *testing.T) {
+	for _, kind := range []string{"mode", "file", "link"} {
+		t.Run(kind, func(t *testing.T) {
+			s := fixture(t)
+			main, err := s.Read(false)
+			must(t, err)
+			id, err := s.Replace(main, main.Data, "gift", "event")
+			must(t, err)
+			path := s.Profile + "/save-backups"
+			switch kind {
+			case "mode":
+				must(t, os.Chmod(path, 0755))
+			case "file":
+				must(t, os.Rename(path, path+".old"))
+				must(t, os.WriteFile(path, nil, 0600))
+			case "link":
+				must(t, os.Rename(path, path+".old"))
+				must(t, os.Symlink(path+".old", path))
+			}
+			marker := s.Profile + ".admission"
+			must(t, os.WriteFile(s.Profile+".edit", nil, 0600))
+			must(t, os.Link(s.Profile+".edit", marker))
+			var logs bytes.Buffer
+			prev := log.Writer()
+			log.SetOutput(&logs)
+			defer log.SetOutput(prev)
+			must(t, Recover(s.Profile))
+			if _, err := os.Lstat(marker); !os.IsNotExist(err) || strings.Count(logs.String(), "\n") != 1 || strings.Contains(logs.String(), s.Profile) {
+				t.Fatal(err, logs.String())
+			}
+			_, err = EditProfile(s.Profile, s.Name, main.Digest(), s.Size, func(data []byte) ([]byte, error) { data[0]++; return data, nil })
+			must(t, err)
+			event, err := s.Read(true)
+			must(t, err)
+			if _, err = s.Replace(event, event.Data, "gift", "event"); err == nil {
+				t.Fatal("unsafe apply")
+			}
+			must(t, os.WriteFile(s.Profile+"/event-saves/nds/"+s.Name, nil, 0600))
+			if s.Restore(id) == nil {
+				t.Fatal("unsafe restore")
+			}
+		})
+	}
+}
+
+func TestGuardDeadEdit(t *testing.T) {
+	s := fixture(t)
+	marker := s.Profile + ".admission"
+	must(t, os.WriteFile(s.Profile+".edit", nil, 0600))
+	must(t, os.Link(s.Profile+".edit", marker))
+	must(t, os.MkdirAll(s.Profile+"/event-saves/nds", 0700))
+	tmp := s.Profile + "/event-saves/nds/.iglo-gift-" + rand.Text()
+	must(t, os.WriteFile(tmp, nil, 0600))
+	must(t, Guard(s.Profile, func() error {
+		if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+			t.Fatal("temp remained")
+		}
+		_, err := os.Stat(marker)
+		return err
+	}))
+	must(t, os.Mkdir(marker, 0700))
+	defer os.Remove(marker)
+	if Guard(s.Profile, nil) != ErrBusy {
+		t.Fatal("session taken over")
+	}
+}
+
+func TestDamagedRotation(t *testing.T) {
+	s := fixture(t)
+	main, err := s.Read(false)
+	must(t, err)
+	id, err := s.Replace(main, main.Data, "gift", "event")
+	must(t, err)
+	dir := s.Profile + "/save-backups/game/"
+	for i := 1; i < Limit; i++ {
+		must(t, os.WriteFile(dir+fmt.Sprint(i)+".srm", main.Data, 0600))
+	}
+	for i, want := range []string{"1", "12", "123", "1234", "12345", "12345", "23456", "34567"} {
+		n := "12345367"[i]
+		if n == '7' {
+			// A profile from before the cap can already contain six copies.
+			path := dir + "damaged-" + rand.Text() + ".srm"
+			must(t, os.WriteFile(path, []byte("1"), 0600))
+			must(t, os.Chtimes(path, time.Unix(1, 0), time.Unix(1, 0)))
+		}
+		must(t, os.WriteFile(s.Profile+"/event-saves/nds/"+s.Name, []byte{n}, 0600))
+		must(t, s.Restore(id))
+		files, err := filepath.Glob(dir + "damaged-*.srm")
+		must(t, err)
+		var got []byte
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			must(t, err)
+			got = append(got, b...)
+			when := time.Unix(int64(b[0]), 0)
+			must(t, os.Chtimes(file, when, when))
+		}
+		slices.Sort(got)
+		if string(got) != want {
+			t.Fatalf("after %c got %s, want %s", n, got, want)
+		}
+	}
+	if s.Restore(id) != ErrLimit {
+		t.Fatal("normal backup limit lost")
+	}
+	must(t, os.Remove(dir+"1.srm"))
+	must(t, s.Restore(id))
 }
