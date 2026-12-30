@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"math"
 	"os"
@@ -106,4 +108,27 @@ func cartridge(root *os.Root, path string, size int64) bool {
 		return size%4 == 0
 	}
 	return false
+}
+
+func (g Game) CoreFile() string {
+	if emu := g.emulator(); emu != dolphin {
+		return string(emu)
+	}
+	return ""
+}
+
+func CoreVersion(path string) (string, error) {
+	if !regular(path) {
+		return "", ErrCore
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

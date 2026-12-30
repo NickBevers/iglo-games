@@ -3,6 +3,7 @@ package pokemongift
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"testing"
 )
 
@@ -79,5 +80,35 @@ func TestRejectInvalidAndFullSaves(t *testing.T) {
 	}
 	if got := crc16([]byte("123456789")); got != 0x29b1 {
 		t.Fatalf("standard CRC-16/CCITT-FALSE vector yielded %04x", got)
+	}
+}
+
+func TestGiftErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"language", ErrUnsupported}, {"corrupt", ErrUnsupported}, {"full", ErrUnsupported}, {"duplicate", ErrApplied},
+	} {
+		save := platinumFixture()
+		block := save[partitionSize : partitionSize+generalSize]
+		switch tc.name {
+		case "language":
+			block[0x81] = 3
+		case "full":
+			for i := range 8 {
+				block[mysteryOffset+0x100+i*giftSize] = 1
+			}
+		case "duplicate":
+			block[mysteryOffset+azureCardID/8] |= 1 << (azureCardID % 8)
+		}
+		binary.LittleEndian.PutUint16(block[generalSize-2:], crc16(block[:generalSize-footerSize]))
+		if tc.name == "corrupt" {
+			block[0]++
+			save[0]++
+		}
+		if _, err := queueAzureFlute(save, azureFixture()); !errors.Is(err, tc.want) {
+			t.Fatal(tc.name, err)
+		}
 	}
 }

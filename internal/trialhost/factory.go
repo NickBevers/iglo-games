@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/savefile"
 	"github.com/NickBevers/iglo-games/internal/trial"
 	"github.com/NickBevers/iglo-games/internal/tv"
 )
@@ -76,13 +77,34 @@ func newHost(ctx context.Context, device string, c *tv.Catalog, seed trial.Run, 
 		!trusted(root+"/state/cfg", true, true) || !trusted(parent, true, true) || !trusted(root+"/cores", false, true) {
 		return nil, runner.ErrHost
 	}
-	for _, p := range []string{"claim", "state/" + strconv.FormatUint(seed.ClientID, 10) + "/Iglo game session.admission"} {
-		if _, err := os.Lstat(root + "/" + p); !os.IsNotExist(err) {
-			return nil, runner.ErrHost
-		}
+	if _, err := os.Lstat(root + "/claim"); !os.IsNotExist(err) {
+		return nil, runner.ErrHost
 	}
 	f := factory{seed, wolf, direct, device}
-	return &Supervisor{historyDir: history, ledger: ledger, ctx: ctx, device: device, selectGame: c.Selection, provision: f.provision, used: map[string]bool{}}, nil
+	s, err := NewSupervisor(ctx, device, seed, c.Selection, f.provision)
+	if err != nil {
+		return nil, runner.ErrHost
+	}
+	s.historyDir, s.ledger = history, ledger
+	return s, nil
+}
+
+// NewSupervisor binds a trusted catalog and lease provider to one profile.
+func NewSupervisor(ctx context.Context, device string, seed trial.Run,
+	selectGame func(string) (runner.Game, error),
+	provision func(context.Context, runner.Game, bool) (*trial.Lease, func(context.Context) error, error),
+) (*Supervisor, error) {
+	if err := savefile.Recover(seed.Profile); err != nil {
+		return nil, err
+	}
+	return &Supervisor{library: seed.Library, profile: seed.Profile, cores: seed.RunDir + "/cores", ctx: ctx, device: device, selectGame: selectGame, used: map[string]bool{},
+		provision: func(ctx context.Context, game runner.Game, auto bool) (generation, error) {
+			l, run, err := provision(ctx, game, auto)
+			if err != nil {
+				return generation{}, err
+			}
+			return generation{l, run}, nil
+		}}, nil
 }
 
 // The trusted Wolf configuration is provisioned offline. Replace only
@@ -181,23 +203,23 @@ func create(ctx context.Context, root, run string) (string, error) {
 	return id, nil
 }
 
-func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool) (generation, error) {
+func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool) (*trial.Lease, func(context.Context) error, error) {
 	if autoSave && (!f.direct || strings.HasPrefix(string(game), "roms/gc/")) {
-		return generation{}, runner.ErrCore
+		return nil, nil, runner.ErrCore
 	}
 	if !game.Valid(f.seed.Library) {
-		return generation{}, runner.ErrMissing
+		return nil, nil, runner.ErrMissing
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	r, err := f.stage(filepath.Dir(f.seed.RunDir) + "/" + hex.EncodeToString(nonce[:]))
 	if err != nil {
-		return generation{}, err
+		return nil, nil, err
 	}
 	r.AutoSave = autoSave
 	l, err := trial.NewManagedLease(f.device, r)
 	if err != nil {
-		return generation{}, err
+		return nil, nil, err
 	}
 	opening, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -209,11 +231,11 @@ func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool)
 	w.ContainerID, err = start(opening, f.seed.RunDir, r.RunDir)
 	if err != nil {
 		l.Close()
-		return generation{}, err
+		return nil, nil, err
 	}
 	if f.direct {
 		l.Release = stopGame
 		l.Cleanup = func(runnerID string) error { return reap(f.seed.RunDir, r.RunDir, w.ContainerID, runnerID) }
 	}
-	return generation{l, func(ctx context.Context) error { return w.Supervise(ctx, l) }}, nil
+	return l, func(ctx context.Context) error { return w.Supervise(ctx, l) }, nil
 }

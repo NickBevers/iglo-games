@@ -16,6 +16,8 @@ Open the edited copy as an in-game save and visit the Poké Mart deliveryman. Co
 
 ## Preview and apply to a managed profile
 
+The [TV events](events.md) feature keeps a separate event save. The operator command below edits the named main save directly.
+
 Once an NDS runner is separately provisioned and its save location is verified, start the game and use its in-game Save command at least once. After quitting, use its raw `<ROM filename without its extension>.srm` file in the profile’s `saves/nds` directory. For example, `Pokemon Platinum (USA).nds` uses `Pokemon Platinum (USA).srm`. Stop any other emulator using the profile and perform the import between launches. The helper uses the same exclusive admission marker as the direct launcher. An active or uncertain session blocks access.
 
 ```sh

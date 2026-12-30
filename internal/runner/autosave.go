@@ -3,10 +3,15 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/NickBevers/iglo-games/internal/checkpoint"
 )
 
 const checkpointOverrides = `stdin_cmd_enable = "true"
@@ -14,6 +19,8 @@ network_cmd_enable = "false"
 config_save_on_exit = "false"
 savestate_auto_save = "false"
 savestate_auto_load = "false"
+pause_nonactive = "false"
+input_pause_toggle = "nul"
 `
 
 // The direct host's RetroArch v1.22.2 only saves to the current manual slot
@@ -42,42 +49,170 @@ func (c Config) retroArchOverrides(emu emulator) string {
 	return settings
 }
 
-func executeWithCheckpoints(ctx context.Context, cmd *exec.Cmd, interval time.Duration) error {
+type sessionTiming struct {
+	interval, publish, ready, frames time.Duration
+}
+
+// Session serializes requests for one running RetroArch process.
+type Session struct {
+	life   context.Context
+	jobs   chan func()
+	stdin  *os.File
+	output replies
+	timing sessionTiming
+
+	store                        *checkpoint.Store
+	root                         *os.Root
+	game, core, stem, slot, tree string
+	pausedSinceLoad              bool
+	loaded, firstBattery         bool
+	stateSize                    int64
+	logged                       map[string]bool
+}
+
+func (c Config) newSession(rom Game, core string) (*Session, error) {
+	version, err := CoreVersion(core)
+	if err != nil {
+		return nil, ErrCore
+	}
+	game, err := checkpoint.SaveID(string(rom), c.Save)
+	if err != nil {
+		return nil, err
+	}
+	store, err := checkpoint.Open(c.Profile)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(c.Profile)
+	if err != nil {
+		store.Close()
+		return nil, err
+	}
+	name := filepath.Base(string(rom))
+	s := &Session{tree: c.saveTree(), store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
+		jobs: make(chan func()), logged: make(map[string]bool), timing: c.timing}
+	if s.timing.interval == 0 {
+		s.timing = sessionTiming{time.Minute, 5 * time.Second, 20 * time.Second, time.Second}
+	}
+	if c.Checkpoint != "" {
+		_, err = store.Get(game, c.Checkpoint, version)
+	}
+	if err == nil {
+		s.stateSize, err = store.LastSize(game)
+	}
+	if err == nil && c.Checkpoint != "" {
+		err = store.CheckSpace(s.stateSize)
+	}
+	if err != nil {
+		s.close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Session) close() {
+	s.root.Close()
+	s.store.Close()
+}
+
+func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context.CancelFunc) error {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return ErrHost
 	}
 	defer reader.Close()
 	defer writer.Close()
-	cmd.Stdin = reader
-
-	lifetime, stop := context.WithCancel(ctx)
-	finished := make(chan struct{})
+	s.stdin = writer
+	s.life = ctx
+	s.output.ch = make(chan string, 1)
+	cmd.Stdin, cmd.Stdout = reader, &s.output
+	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrHost
+	}
+	reader.Close()
+	exited := make(chan error, 1)
 	go func() {
-		defer close(finished)
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-lifetime.Done():
+		err := cmd.Wait()
+		stop()
+		exited <- waitResult(err)
+	}()
+	// Let the callback use the session immediately, even during startup.
+	finished := make(chan error, 1)
+	go func() {
+		if c.Checkpoint != "" {
+			if err := s.boot(c.Checkpoint); err != nil {
+				stop()
+				finished <- err
 				return
-			case <-ticker.C:
-				if lifetime.Err() != nil {
-					return
-				}
-				if _, err := writer.WriteString(checkpointCommand); err != nil {
-					if lifetime.Err() == nil {
-						log.Print("RetroArch checkpoint command pipe closed.")
-					}
-					return
-				}
 			}
 		}
+		s.serve()
+		finished <- nil
 	}()
-
-	err = waitForEmulator(ctx, cmd)
-	stop()
-	_ = writer.Close()
-	<-finished
+	if c.OnSession != nil {
+		c.OnSession(s)
+	}
+	bootErr := <-finished
+	err = <-exited
+	if s.loaded {
+		s.removeReserved()
+	}
+	if bootErr != nil {
+		return bootErr
+	}
 	return err
+}
+
+// Only this loop and the boot sequence may send commands. A second save
+// during content_save_iglo_checkpoint in tasks/task_save.c is dropped.
+func (s *Session) serve() {
+	ticks := time.NewTicker(s.timing.interval)
+	defer ticks.Stop()
+	for s.life.Err() == nil {
+		select {
+		case <-s.life.Done():
+			return
+		case job := <-s.jobs:
+			job()
+		case <-ticks.C:
+			if err := s.tick(); err != nil && s.life.Err() == nil {
+				s.logOnce(err)
+			}
+		}
+	}
+}
+
+func (s *Session) logOnce(err error) {
+	kind := "io"
+	for _, known := range []error{checkpoint.ErrInvalid, checkpoint.ErrSpace, checkpoint.ErrLimit, checkpoint.ErrMissing, checkpoint.ErrName, checkpoint.ErrCore, context.DeadlineExceeded, os.ErrPermission} {
+		if errors.Is(err, known) {
+			kind = known.Error()
+			break
+		}
+	}
+	if !s.logged[kind] {
+		s.logged[kind] = true
+		log.Printf("RetroArch checkpoint failed (%s).", kind)
+	}
+}
+
+func (s *Session) tick() error {
+	ctx, cancel := context.WithTimeout(s.life, 8*time.Second)
+	defer cancel()
+	status, err := s.status(ctx)
+	if err != nil || status != playing {
+		return err
+	}
+	_, err = s.save(ctx, checkpoint.Auto, "")
+	return err
+}
+
+func (s *Session) save(ctx context.Context, kind checkpoint.Kind, name string) (checkpoint.Entry, error) {
+	if err := s.publish(ctx); err != nil {
+		return checkpoint.Entry{}, err
+	}
+	return s.store.Add(s.game, s.slot+suffix, kind, name, s.core, time.Now())
 }

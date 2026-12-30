@@ -1,24 +1,23 @@
 // Package broker connects the unprivileged TV catalog to the host supervisor.
 // Each unixpacket connection carries one request and one reply. The only
-// fields are a verb and space separated identifiers. No TV token crosses it.
+// text supplied by players is a name encoded with base64url.
 package broker
 
 import (
 	"context"
-	"errors"
 	"net"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-games/internal/history"
-	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
 const (
-	maxPacket = 320
+	maxPacket = len("save   ") + 128 + 128 + 160
 	maxReply  = 2 + history.Limit*44
-	timeout   = 15 * time.Second
+	timeout   = 18 * time.Second
 )
 
 var (
@@ -31,14 +30,14 @@ var (
 // context cancellation. Cancel releases only the matching TV reservation.
 // The dedicated host also allows an orderly exit of its claimed game.
 type Handler interface {
-	Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool) (string, error)
+	Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool, checkpointID ...string) (string, error)
 	Cancel(device, reservation string)
 }
 
 func packet(conn *net.UnixConn, limit int) string {
 	// The extra byte distinguishes a truncated packet from a valid one.
-	var data [maxReply + 1]byte
-	n, err := conn.Read(data[:])
+	data := make([]byte, limit+1)
+	n, err := conn.Read(data)
 	if err != nil || n > limit {
 		return ""
 	}
@@ -64,23 +63,26 @@ func dispatch(ctx context.Context, host Handler, request string) string {
 		host.Cancel(device, fields[2])
 		return "ok"
 	case "prepare":
-		autoSave := len(fields) == 5 && fields[4] == "autosave"
-		if (len(fields) != 4 && !autoSave) || !token.MatchString(fields[2]) || !history.ValidID(fields[3]) {
+		if len(fields) < 4 || len(fields) > 7 || !token.MatchString(fields[2]) || !history.ValidID(fields[3]) {
 			return "invalid_request"
 		}
-		id, err := host.Prepare(ctx, device, fields[2], fields[3], autoSave)
-		switch {
-		case err == nil && reservation.MatchString(id):
-			return "ok " + id
-		case errors.Is(err, runner.ErrMissing):
-			return "game_missing"
-		case errors.Is(err, runner.ErrCore):
-			return "core_missing"
-		case errors.Is(err, runner.ErrBusy):
-			return "session_busy"
-		default:
-			return "host_offline"
+		boot := fields[4:]
+		autoSave := len(boot) > 0 && boot[0] == "autosave"
+		if autoSave {
+			boot = boot[1:]
 		}
+		if _, _, err := trial.LaunchOptions(autoSave, boot); err != nil {
+			return "invalid_request"
+		}
+		id, err := host.Prepare(ctx, device, fields[2], fields[3], autoSave, boot...)
+		if err == nil && reservation.MatchString(id) {
+			return "ok " + id
+		}
+		return errorCode(err)
+	case "events", "preview", "apply", "backups", "restore":
+		return eventReply(host, fields)
+	case "checkpoints", "delete", "load", "save", "pause":
+		return checkpointReply(ctx, host, fields)
 	default:
 		return "invalid_request"
 	}

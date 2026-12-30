@@ -60,6 +60,10 @@ func (l *Listener) ServeGame(ctx context.Context, library string, attest func(co
 }
 
 func (l *Listener) serveGame(ctx context.Context, library string, autoSave bool, attest func(context.Context, *net.UnixConn) bool, consume func() (runner.Game, bool)) error {
+	return l.handoff(ctx, library, autoSave, attest, consume, nil)
+}
+
+func (l *Listener) handoff(ctx context.Context, library string, autoSave bool, attest func(context.Context, *net.UnixConn) bool, consume func() (runner.Game, bool), lease *Lease) error {
 	if !l.used.CompareAndSwap(false, true) {
 		return runner.ErrHost
 	}
@@ -75,7 +79,12 @@ func (l *Listener) serveGame(ctx context.Context, library string, autoSave bool,
 	if err != nil {
 		return runner.ErrHost
 	}
-	defer conn.Close()
+	kept := false
+	defer func() {
+		if !kept {
+			conn.Close()
+		}
+	}()
 	interrupt := context.AfterFunc(ctx, func() { conn.Close() })
 	defer interrupt()
 	if conn.SetDeadline(deadline) != nil || ctx.Err() != nil || !attest(ctx, conn) || ctx.Err() != nil || !time.Now().Before(deadline) {
@@ -86,11 +95,36 @@ func (l *Listener) serveGame(ctx context.Context, library string, autoSave bool,
 		return runner.ErrHost
 	}
 	line := string(rom) + "\n"
+	if lease != nil && lease.Save != "" {
+		if lease.Save != "event" {
+			return runner.ErrHost
+		}
+		line += "save=event\n"
+	}
 	if autoSave {
 		line += "autosave\n"
+		if lease != nil && lease.Checkpoint != "" {
+			if !ValidCheckpoint(lease.Checkpoint) {
+				return runner.ErrHost
+			}
+			line += "checkpoint=" + lease.Checkpoint + "\n"
+		}
+		line += "\n"
 	}
 	if _, err := io.WriteString(conn, line); err != nil {
 		return runner.ErrHost
+	}
+	if autoSave && lease != nil {
+		if !interrupt() || ctx.Err() != nil || conn.SetDeadline(time.Time{}) != nil {
+			return runner.ErrHost
+		}
+		lease.mu.Lock()
+		defer lease.mu.Unlock()
+		if lease.spent {
+			return runner.ErrHost
+		}
+		lease.control = newControl(conn)
+		kept = true
 	}
 	return nil
 }
@@ -116,31 +150,80 @@ func ReceiveGame(ctx context.Context, socket, library string) (runner.Game, erro
 	return game, err
 }
 
-// ReceiveLaunch adds an optional trusted flag after the validated game path.
+// ReceiveLaunch reads the selection for callers without live controls.
 func ReceiveLaunch(ctx context.Context, socket, library string) (runner.Game, bool, error) {
+	game, _, c, err := ReceiveControl(ctx, socket, library)
+	if c != nil {
+		c.Close()
+	}
+	return game, c != nil, err
+}
+
+// ReceiveControl transfers the stream only after a complete autosave head.
+func ReceiveControl(ctx context.Context, socket, library string) (runner.Game, string, *Control, error) {
+	var save string
+	game, id, c, err := ReceiveSession(ctx, socket, library, &save)
+	if save != "" {
+		if c != nil {
+			c.Close()
+		}
+		return "", "", nil, runner.ErrHost
+	}
+	return game, id, c, err
+}
+
+func ReceiveSession(ctx context.Context, socket, library string, save *string) (runner.Game, string, *Control, error) {
+	*save = ""
 	deadline, ok := ctx.Deadline()
 	if !ok || !filepath.IsAbs(socket) {
-		return "", false, runner.ErrHost
+		return "", "", nil, runner.ErrHost
 	}
 	conn, err := new(net.Dialer).DialContext(ctx, "unix", socket)
 	if err != nil {
-		return "", false, runner.ErrHost
+		return "", "", nil, runner.ErrHost
 	}
-	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	if conn.SetDeadline(deadline) != nil {
-		return "", false, runner.ErrHost
+	c := newControl(conn)
+	if conn.SetDeadline(deadline) == nil {
+		game, id, auto, ok := c.head(library, save)
+		if ok && stop() && ctx.Err() == nil && conn.SetDeadline(time.Time{}) == nil {
+			if auto {
+				return game, id, c, nil
+			}
+			conn.Close()
+			return game, "", nil, nil
+		}
 	}
-	const limit = maxSelection + len("\nautosave\n")
-	data, err := io.ReadAll(io.LimitReader(conn, int64(limit+1)))
-	if err != nil || len(data) == 0 || len(data) > limit || data[len(data)-1] != '\n' {
-		return "", false, runner.ErrHost
+	conn.Close()
+	return "", "", nil, runner.ErrHost
+}
+
+func (c *Control) head(library string, save *string) (runner.Game, string, bool, bool) {
+	line, err := c.line()
+	game := runner.Game(strings.TrimSuffix(line, "\n"))
+	if err != nil || len(game) > maxSelection || strings.ContainsRune(line, '\r') || !game.Valid(library) {
+		return "", "", false, false
 	}
-	path, option, found := strings.Cut(string(data[:len(data)-1]), "\n")
-	rom := runner.Game(path)
-	if len(rom) > maxSelection || !rom.Valid(library) || strings.ContainsAny(path, "\r\n") || found && option != "autosave" || ctx.Err() != nil {
-		return "", false, runner.ErrHost
+	option, err := c.line()
+	if err == nil && option == "save=event\n" {
+		*save = "event"
+		option, err = c.line()
 	}
-	return rom, found, nil
+	if err == io.EOF && option == "" {
+		return game, "", false, true
+	}
+	if err != nil || option != "autosave\n" {
+		return "", "", false, false
+	}
+	line, err = c.line()
+	var id string
+	if err == nil && strings.HasPrefix(line, "checkpoint=") {
+		id = strings.TrimSuffix(strings.TrimPrefix(line, "checkpoint="), "\n")
+		if !ValidCheckpoint(id) {
+			return "", "", false, false
+		}
+		line, err = c.line()
+	}
+	return game, id, true, err == nil && line == "\n"
 }

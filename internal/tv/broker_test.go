@@ -13,14 +13,16 @@ import (
 )
 
 type fakeBroker struct {
+	boot                      string
 	calls, cancels            int
 	device, request, game, id string
 	err                       error
 	autoSave                  bool
 }
 
-func (b *fakeBroker) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool) (string, error) {
+func (b *fakeBroker) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool, checkpointID ...string) (string, error) {
 	b.calls++
+	b.boot = strings.Join(checkpointID, ",")
 	b.autoSave = autoSave
 	b.device, b.request, b.game = device, requestID, gameID
 	if ctx.Err() != nil {

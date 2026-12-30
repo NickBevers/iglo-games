@@ -9,6 +9,7 @@ import (
 
 	"github.com/NickBevers/iglo-games/internal/history"
 	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
 type Client struct{ socket string }
@@ -38,10 +39,14 @@ func (c *Client) call(ctx context.Context, request string) string {
 	if _, err := sock.Write([]byte(request)); err != nil {
 		return ""
 	}
-	return packet(sock, maxReply)
+	if strings.HasPrefix(request, "checkpoints ") {
+		return packet(sock, maxListReply)
+	}
+	verb, _, _ := strings.Cut(request, " ")
+	return packet(sock, eventLimit(verb))
 }
 
-func (c *Client) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool) (string, error) {
+func (c *Client) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool, checkpointID ...string) (string, error) {
 	if !token.MatchString(device) || !token.MatchString(requestID) || !history.ValidID(gameID) {
 		return "", runner.ErrHost
 	}
@@ -49,19 +54,21 @@ func (c *Client) Prepare(ctx context.Context, device, requestID, gameID string, 
 	if autoSave {
 		request += " autosave"
 	}
-	reply := c.call(ctx, request)
-	switch reply {
-	case "session_busy":
-		return "", runner.ErrBusy
-	case "game_missing":
-		return "", runner.ErrMissing
-	case "core_missing":
-		return "", runner.ErrCore
+	_, save, err := trial.LaunchOptions(autoSave, checkpointID)
+	if err != nil {
+		return "", err
 	}
+	for _, arg := range checkpointID {
+		request += " " + arg
+	}
+	reply := c.call(ctx, request)
 	if id, ok := strings.CutPrefix(reply, "ok "); ok && reservation.MatchString(id) {
 		return id, nil
 	}
-	return "", runner.ErrHost
+	if save != "" {
+		return "", eventError(reply)
+	}
+	return "", replyError(reply)
 }
 
 func (c *Client) CancelContext(ctx context.Context, device, id string) error {

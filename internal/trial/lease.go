@@ -15,6 +15,9 @@ import (
 // Lease owns one supervisor generation. Pairing is verified by the host
 // before construction. Never share a generation with a second Wolf process.
 type Lease struct {
+	Checkpoint string
+	Save       string
+	control    *Control
 	// These hooks are set only by the dedicated host before Prepare.
 	HandedOff func()
 	Release   func(context.Context, string, runner.Game) error
@@ -166,7 +169,7 @@ func (l *Lease) releaseRequested() bool {
 	return l.Release != nil && l.releasing && l.admitted && !l.conflict && !l.retired
 }
 
-// Close ends admission only. It never signals a running emulator or frees
+// Close ends admission and control. It never signals a running emulator or frees
 // its profile. Keep the claim directory in place for reconciliation.
 func (l *Lease) Close() {
 	l.mu.Lock()
@@ -175,6 +178,11 @@ func (l *Lease) Close() {
 }
 
 func (l *Lease) close() {
+	l.disconnect()
+	l.endAdmission()
+}
+
+func (l *Lease) endAdmission() {
 	if !l.spent && l.id == "" {
 		close(l.ready)
 	}
@@ -211,10 +219,14 @@ func (l *Lease) Serve(ctx context.Context, id string, event Created, inspectSock
 	run := l.run
 	ctx, l.cancel = context.WithCancel(ctx)
 	l.mu.Unlock()
-	defer l.Close()
-	return l.listener.ServeRun(ctx, run, inspectSocket, func() (runner.Game, bool) {
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.endAdmission()
+	}()
+	return l.listener.serveRun(ctx, run, inspectSocket, func() (runner.Game, bool) {
 		return l.consume(ctx)
-	})
+	}, l)
 }
 
 func (l *Lease) consume(ctx context.Context) (runner.Game, bool) {
