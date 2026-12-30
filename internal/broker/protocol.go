@@ -16,7 +16,7 @@ import (
 
 const (
 	maxPacket = len("save   ") + 128 + 128 + 160
-	maxReply  = 2 + history.Limit*44
+	maxReply  = 2 + history.Limit*(44+len(":event"))
 	timeout   = 18 * time.Second
 )
 
@@ -56,6 +56,11 @@ func dispatch(ctx context.Context, host Handler, request string) string {
 			return "invalid_request"
 		}
 		return recentReply(host, device)
+	case "remove_recent":
+		if len(fields) != 3 {
+			return "invalid_request"
+		}
+		return removeRecentReply(host, device, fields[2])
 	case "cancel":
 		if len(fields) != 3 || !reservation.MatchString(fields[2]) {
 			return "invalid_request"

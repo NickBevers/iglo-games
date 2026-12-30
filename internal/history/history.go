@@ -1,4 +1,4 @@
-// Package history keeps only opaque IDs and play times in the supervisor's
+// Package history keeps opaque IDs, save names and play times in the supervisor's
 // private directory. Neither the catalog user nor the game can write here.
 package history
 
@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -22,9 +24,44 @@ const maxBytes = 8192
 
 var unavailable = errors.New("game history unavailable")
 
+var writers sync.Mutex
+
+type saveName string
+
+// A malformed save invalidates only its own entry.
+func (s *saveName) UnmarshalJSON(data []byte) error {
+	var value *string
+	if json.Unmarshal(data, &value) != nil || value == nil {
+		*s = "invalid"
+	} else {
+		*s = saveName(*value)
+	}
+	return nil
+}
+
+func ValidEntry(id, save string) bool {
+	return ValidID(id) && (save == "" || save == "event")
+}
+
+func Key(id, save string) string {
+	if save == "" {
+		return id
+	}
+	return id + ":" + save
+}
+
+func ParseKey(key string) (id, save string, ok bool) {
+	id, event := strings.CutSuffix(key, ":event")
+	if event {
+		save = "event"
+	}
+	return id, save, ValidID(id)
+}
+
 type play struct {
-	ID     string `json:"game_id"`
-	Played int64  `json:"played_at"`
+	ID     string   `json:"game_id"`
+	Played int64    `json:"played_at"`
+	Save   saveName `json:"save,omitempty"`
 }
 
 type state struct {
@@ -76,11 +113,12 @@ func load(path string) ([]play, error) {
 	items := saved.Games[:0]
 	seen := make(map[string]bool)
 	for _, p := range saved.Games {
-		if p.Played <= 0 || !ValidID(p.ID) || seen[p.ID] {
+		key := Key(p.ID, string(p.Save))
+		if p.Played <= 0 || !ValidEntry(p.ID, string(p.Save)) || seen[key] {
 			continue
 		}
 		items = append(items, p)
-		seen[p.ID] = true
+		seen[key] = true
 		if len(items) == Limit {
 			break
 		}
@@ -100,21 +138,33 @@ func Recent(dir, device string) ([]string, error) {
 	}
 	ids := make([]string, len(items))
 	for i, p := range items {
-		ids[i] = p.ID
+		ids[i] = Key(p.ID, string(p.Save))
 	}
 	return ids, nil
 }
 
-// Record runs once after a successful handoff. One supervisor owns the
-// device and serializes game claims. Readers can use either complete file.
-func Record(dir, device, id string) error {
-	return recordAt(dir, device, id, time.Now().Unix())
+func Record(dir, device, id, save string) error {
+	return recordAt(dir, device, id, save, time.Now().Unix())
 }
 
-func recordAt(dir, device, id string, played int64) error {
-	if !ValidID(id) || played <= 0 {
+func recordAt(dir, device, id, save string, played int64) error {
+	if played <= 0 {
 		return unavailable
 	}
+	return update(dir, device, play{id, played, saveName(save)})
+}
+
+func Remove(dir, device, id, save string) error {
+	return update(dir, device, play{ID: id, Save: saveName(save)})
+}
+
+// A zero play time removes the entry. Readers see either complete snapshot.
+func update(dir, device string, entry play) error {
+	if !ValidEntry(entry.ID, string(entry.Save)) {
+		return unavailable
+	}
+	writers.Lock()
+	defer writers.Unlock()
 	path, err := location(dir, device)
 	if err != nil {
 		return err
@@ -123,18 +173,15 @@ func recordAt(dir, device, id string, played int64) error {
 	if err != nil {
 		return err
 	}
-	latest := play{id, played}
-	if len(current) > 0 && latest == current[0] {
+	if len(current) > 0 && entry == current[0] {
 		return nil
 	}
-	games := []play{latest}
-	for _, p := range current {
-		if p.ID != id {
-			games = append(games, p)
-		}
-		if len(games) == Limit {
-			break
-		}
+	games := slices.DeleteFunc(current, func(p play) bool { return p.ID == entry.ID && p.Save == entry.Save })
+	if entry.Played != 0 {
+		games = slices.Insert(games, 0, entry)
+		games = games[:min(len(games), Limit)]
+	} else if len(games) == len(current) {
+		return nil
 	}
 	tmp, err := os.CreateTemp(dir, ".recent-")
 	if err != nil {

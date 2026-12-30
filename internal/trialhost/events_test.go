@@ -150,3 +150,33 @@ func TestEventAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstGiftHistory(t *testing.T) {
+	s := Supervisor{device: "tv", profile: t.TempDir(), historyDir: replayDir(t)}
+	id := strings.Repeat("A", 43)
+	q := events.Request{Verb: "apply", Game: id, ID: "azure-flute", Digest: strings.Repeat("0", 64)}
+	store := events.Open(t.TempDir(), s.profile, id, "roms/nds/Test.nds").Store
+	dir := s.profile + "/event-saves/nds"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Stand in for the distribution while creating the event file on disk.
+	apply := func(string, string) (any, error) {
+		return events.Applied{}, os.WriteFile(dir+"/Test.srm", make([]byte, pokemongift.SaveSize), 0600)
+	}
+	gift := func() {
+		t.Helper()
+		if _, err := s.importGift(q, store, apply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gift()
+	if ids, err := s.Recent("tv"); err != nil || len(ids) != 1 || ids[0] != id+":event" {
+		t.Fatal(ids, err)
+	}
+	s.record("tv", id, "")
+	gift()
+	if ids, err := s.Recent("tv"); err != nil || len(ids) != 2 || ids[0] != id || ids[1] != id+":event" {
+		t.Fatal(ids, err)
+	}
+}
