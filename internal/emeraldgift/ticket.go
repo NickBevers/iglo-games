@@ -29,15 +29,21 @@ type ticket struct {
 	id, item                     uint16
 	received, ship, usedA, usedB int
 	digest                       string
+	// icon repairs a community card without a gift number. Zero leaves the card alone.
+	icon uint16
 }
 
 var (
-	aurora = ticket{1000, 371, 0x13a, 0x8d5, 0x1ac, 0x1ad, "6302c9b75005fca8ebe3b030a18dcc7350d44b2df8f7c56b6ab6b0251f5859d3"}
-	mystic = ticket{1001, 370, 0x13b, 0x8e0, 0x91, 0x92, "9d1d3a9db7787cf29abadd254f2e9e79dc8c6d9c44cab0b0d84ce5134ab514d0"}
+	aurora = ticket{1000, 371, 0x13a, 0x8d5, 0x1ac, 0x1ad, "6302c9b75005fca8ebe3b030a18dcc7350d44b2df8f7c56b6ab6b0251f5859d3", 0}
+	mystic = ticket{1001, 370, 0x13b, 0x8e0, 0x91, 0x92, "9d1d3a9db7787cf29abadd254f2e9e79dc8c6d9c44cab0b0d84ce5134ab514d0", 0}
+	// Nintendo gave the Old Sea Map to Japanese Emerald only. This is the
+	// English card of Gen3-WCTool 0.1f, with 151 for Mew.
+	seaMap = ticket{1002, 376, 0x13c, 0x8d6, 0x1c7, 0x1ca, "b591f638120503d2e3858b35286a9c3479ef6299c6857618d3227a3b735ef240", 151}
 )
 
 func ApplyAurora(save, card []byte) ([]byte, error) { return aurora.apply(save, card) }
 func ApplyMystic(save, card []byte) ([]byte, error) { return mystic.apply(save, card) }
+func ApplySeaMap(save, card []byte) ([]byte, error) { return seaMap.apply(save, card) }
 
 // util.c stores the inverted CRC in a 32 bit field.
 func crc(data []byte) uint32 {
@@ -55,12 +61,21 @@ func crc(data []byte) uint32 {
 	return uint32(^c)
 }
 
-func (t ticket) valid(w []byte) bool {
+func (t ticket) card(w []byte) ([]byte, bool) {
 	if len(w) != CardSize || fmt.Sprintf("%x", sha256.Sum256(w)) != t.digest {
-		return false
+		return nil, false
+	}
+	if t.icon != 0 {
+		// The game finds the received flag through the gift number. Without a
+		// real one, a collected card would block every later gift.
+		w = bytes.Clone(w)
+		le.PutUint16(w[4:], t.id)
+		le.PutUint16(w[6:], t.icon)
+		le.PutUint16(w[0x15a:], t.icon)
+		le.PutUint32(w, crc(w[4:0x150]))
 	}
 	style := w[12]
-	return le.Uint16(w[4:]) == t.id && style&3 < 3 && (style>>2)&15 < 8 && style>>6 < 3 && w[13] <= 7 &&
+	return w, le.Uint16(w[4:]) == t.id && style&3 < 3 && (style>>2)&15 < 8 && style>>6 < 3 && w[13] <= 7 &&
 		le.Uint32(w) == crc(w[4:0x150]) && le.Uint32(w[0x1a0:]) == crc(w[0x1a4:]) &&
 		le.Uint32(w[0x1a4:]) == 0xffffff33
 }
@@ -82,7 +97,8 @@ func available(gift, flags []byte) error {
 }
 
 func (t ticket) apply(save, w []byte) ([]byte, error) {
-	if !t.valid(w) {
+	w, ok := t.card(w)
+	if !ok {
 		return nil, ErrCard
 	}
 	s, err := current(save)

@@ -20,7 +20,7 @@ func TestEventCopy(t *testing.T) {
 	const folder = "/Pokémon Event Distributions/Event Files/Released/Gen 3/ENG/Wondercards/"
 	const id = "aurora-ticket"
 	g := events.Open(library, profile, "game", rom)
-	data, a, m := emeraldgift.Fixtures(t)
+	data, a, m, sea := emeraldgift.Fixtures(t)
 	put := func(path string, data []byte) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -52,12 +52,20 @@ func TestEventCopy(t *testing.T) {
 	if list, err := g.List(); err != nil || len(list.Events) != 2 || list.EventSave || list.Events[0].ID != id || list.Events[1].ID != "mystic-ticket" {
 		t.Fatal(list, err)
 	}
+	put(library+"/Pokémon Event Distributions/Community Packs/Old Sea Map ENG (unofficial) (E).wc3", sea)
+	if list, err := g.List(); err != nil || len(list.Events) != 3 || list.Events[2].ID != "old-sea-map" {
+		t.Fatal(list, err)
+	}
 	put(asset, m)
 	if _, err := g.Import(id, ""); !errors.Is(err, events.ErrMissing) || !errors.Is(err, emeraldgift.ErrCard) {
 		t.Fatal(err)
 	}
 	put(asset, a)
-	v, err := g.Import(id, "")
+	v, err := g.Import("old-sea-map", "")
+	if err != nil || v.(events.Preview).Title != "Old Sea Map" {
+		t.Fatal(v, err)
+	}
+	v, err = g.Import(id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +112,19 @@ func TestEventCopy(t *testing.T) {
 		t.Fatal("stale file survived recovery")
 	}
 	check(event, data)
+	check(main, data)
+	v, err = g.Import("old-sea-map", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := v.(events.Preview).Digest
+	if err = savefile.Guard(profile, func() error { _, e := g.Import("old-sea-map", digest); return e }); err != nil {
+		t.Fatal(err)
+	}
+	if want, err = emeraldgift.ApplySeaMap(data, sea); err != nil {
+		t.Fatal(err)
+	}
+	check(event, want)
 	check(main, data)
 	after, err := os.Stat(main)
 	if err != nil || !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {

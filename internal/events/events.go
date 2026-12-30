@@ -80,7 +80,9 @@ const distributions = "Pokémon Event Distributions/"
 const cards = "Event Files/Released/Gen 3/ENG/Wondercards/"
 const ticketCollect = "Go upstairs in a Pokémon Center. Already there? Leave and return. Talk to the delivery man, get the ticket and save."
 
-func IsTicket(id string) bool { return id == "aurora-ticket" || id == "mystic-ticket" }
+func IsTicket(id string) bool {
+	return id == "aurora-ticket" || id == "mystic-ticket" || id == "old-sea-map"
+}
 
 var registry = [...]Adapter{{
 	Info:    Info{"azure-flute", "Azure Flute", "Queue the Azure Flute Wonder Card in English Pokémon Platinum."},
@@ -95,6 +97,10 @@ var registry = [...]Adapter{{
 	Info:    Info{"mystic-ticket", "Mystic Ticket", "Queue the Mystic Ticket in English Pokémon Emerald."},
 	Collect: ticketCollect, Asset: cards + "E - Item MysticTicket 2005 (ENG) (US).wc3",
 	Size: emeraldgift.CardSize, Fits: emerald, Apply: emeraldgift.ApplyMystic, Warnings: emeraldgift.Warnings,
+}, {
+	Info:    Info{"old-sea-map", "Old Sea Map", "Queue a community Old Sea Map in English Pokémon Emerald."},
+	Collect: strings.Replace(ticketCollect, "ticket", "map", 1), Asset: "Community Packs/Old Sea Map ENG (unofficial) (E).wc3",
+	Size: emeraldgift.CardSize, Fits: emerald, Apply: emeraldgift.ApplySeaMap, Warnings: emeraldgift.Warnings,
 }}
 
 // Each character takes at most six JSON bytes.

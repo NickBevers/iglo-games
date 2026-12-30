@@ -113,7 +113,7 @@ func setFlag(b []byte, f int) {
 }
 
 func TestRefusals(t *testing.T) {
-	for _, ticket := range []ticket{aurora, mystic} {
+	for _, ticket := range []ticket{aurora, mystic, seaMap} {
 		tk, w := synthetic(ticket)
 		check := func(b []byte, want error) {
 			t.Helper()
@@ -172,10 +172,60 @@ func TestCollection(t *testing.T) {
 	}
 }
 
+// The community card has text where the game expects a gift number.
+func community(tk ticket) (ticket, []byte) {
+	tk, w := synthetic(tk)
+	le.PutUint16(w[4:], 46266)
+	le.PutUint16(w[6:], 47550)
+	le.PutUint32(w, crc(w[4:0x150]))
+	tk.digest = fmt.Sprintf("%x", sha256.Sum256(w))
+	return tk, w
+}
+
+func TestSeaMapNumber(t *testing.T) {
+	tk, w := community(seaMap)
+	// Item and flags from pokeemerald, not from the code under test.
+	for f, want := range map[int]error{0x13c: ErrOwned, 0x8d6: ErrOwned, 0x1c7: ErrUsed, 0x1ca: ErrUsed, 0x1c8: nil} {
+		b := build(0, 2)
+		setFlag(b, f)
+		if _, err := tk.apply(b, w); !errors.Is(err, want) {
+			t.Fatalf("flag %#x: %v", f, err)
+		}
+	}
+	owned := build(0, 2)
+	le.PutUint16(owned[0x15d8:], 376)
+	seal(owned[0x1000:], 1)
+	if _, err := tk.apply(owned, w); err != ErrOwned {
+		t.Fatal(err)
+	}
+	before := bytes.Clone(w)
+	b, err := tk.apply(build(0, 2), w)
+	if err != nil || !bytes.Equal(w, before) {
+		t.Fatal("card changed or refused", err)
+	}
+	card := b[0x456c:]
+	if le.Uint16(card[4:]) != 1002 || le.Uint16(card[6:]) != 151 || le.Uint16(card[0x15a:]) != 151 ||
+		le.Uint32(card) != crc(card[4:0x150]) {
+		t.Fatal("gift number not repaired")
+	}
+	a, v := synthetic(aurora)
+	if _, err = a.apply(b, v); err != ErrWaiting {
+		t.Fatal(err)
+	}
+	setFlag(b, 0x13c)
+	if _, err = a.apply(b, v); err != nil {
+		t.Fatal("collected map blocks the next gift", err)
+	}
+	if _, err = tk.apply(b, w); err != ErrOwned {
+		t.Fatal(err)
+	}
+}
+
 // The external integration test uses real adapters with temporary test digests.
-func Fixtures(t *testing.T) (save, first, second []byte) {
-	oldA, oldM := aurora, mystic
-	t.Cleanup(func() { aurora, mystic = oldA, oldM })
+func Fixtures(t *testing.T) (save, first, second, third []byte) {
+	oldA, oldM, oldS := aurora, mystic, seaMap
+	t.Cleanup(func() { aurora, mystic, seaMap = oldA, oldM, oldS })
+	seaMap, third = community(seaMap)
 	aurora, first = synthetic(aurora)
 	mystic, second = synthetic(mystic)
 	save = build(0, 2)

@@ -16,12 +16,15 @@ Launch with `"save":"event"` to play the copy. Use `?save=event` to list or dele
 
 ## Emerald
 
-The TV offers `aurora-ticket` and `mystic-ticket` for English Emerald. The ROM must be in `roms/gba` with `BPEE` at offset `0xAC`. Keep the files below in the library. Each file must be 1420 bytes. The host checks its SHA256 before import.
+The TV offers `aurora-ticket`, `mystic-ticket` and `old-sea-map` for English Emerald. The ROM must be in `roms/gba` with `BPEE` at offset `0xAC`. Keep the files below in the library. Each file must be 1420 bytes. The host checks its SHA256 before import.
 
 ```text
 Pokémon Event Distributions/Event Files/Released/Gen 3/ENG/Wondercards/E - Item AuroraTicket (ENG) (UK).wc3
 Pokémon Event Distributions/Event Files/Released/Gen 3/ENG/Wondercards/E - Item MysticTicket 2005 (ENG) (US).wc3
+Pokémon Event Distributions/Community Packs/Old Sea Map ENG (unofficial) (E).wc3
 ```
+
+Nintendo gave the Old Sea Map to Japanese Emerald only. The English file is the community card from [Gen3-WCTool 0.1f](https://github.com/projectpokemon/Gen3-WCTool/releases/tag/0.1f). It has text where the game expects a gift number. The import writes 1002, the Old Sea Map's number in pokeemerald, and the icon of Mew. Without that a collected map would block every later gift. The file itself stays as it is.
 
 Save normally in the game and quit. Preview the ticket and confirm with the returned digest. The first import copies the 131072 byte save from `saves/mGBA/<stem>.srm` to `event-saves/mGBA/<stem>.srm`. Imports and restores change only the event copy.
 
