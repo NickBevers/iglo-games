@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,8 @@ type inspection struct {
 		NetworkMode   string
 		RestartPolicy struct{ Name string }
 		Privileged    *bool
+		CapAdd        []string
+		CapDrop       []string
 	}
 	Mounts []struct {
 		Source, Destination, Type string
@@ -78,6 +81,15 @@ func (r Run) valid() bool {
 	return r.validTemplate() && objectID.MatchString(r.ContainerID) && !r.Prepared.IsZero() && r.Expires.After(r.Prepared) && r.Expires.Sub(r.Prepared) <= 30*time.Second
 }
 
+// Wolf's fake-udev needs NET_ADMIN to announce a returning pad. Older
+// seeds add nothing. Reject every other capability, and NET_ADMIN without
+// the NET_RAW drop. Docker keeps the spelling of the config.
+func inputCaps(add, drop []string) bool {
+	name := func(s string) string { return strings.TrimPrefix(strings.ToUpper(s), "CAP_") }
+	return len(add) == 0 || len(add) == 1 && name(add[0]) == "NET_ADMIN" &&
+		slices.ContainsFunc(drop, func(s string) bool { return name(s) == "NET_RAW" || name(s) == "ALL" })
+}
+
 // Wolf facb8e0, runners/docker.cpp and sessions/common.cpp, checked 2026-12-21.
 // The session suffix alone repeats. Require a fresh name and exact claim bind.
 func (r Run) matches(c inspection) bool {
@@ -85,7 +97,7 @@ func (r Run) matches(c inspection) bool {
 	if !r.valid() || c.ID != r.ContainerID || c.Name != name || c.Image != r.ImageID ||
 		c.RestartCount == nil || *c.RestartCount != 0 || !c.Created.After(r.Prepared) ||
 		c.State.StartedAt.Before(c.Created) || !c.State.StartedAt.Before(r.Expires) ||
-		c.HostConfig.NetworkMode != "none" || c.HostConfig.Privileged == nil || *c.HostConfig.Privileged {
+		c.HostConfig.NetworkMode != "none" || c.HostConfig.Privileged == nil || *c.HostConfig.Privileged || !inputCaps(c.HostConfig.CapAdd, c.HostConfig.CapDrop) {
 		return false
 	}
 	expected := map[string]Bind{}

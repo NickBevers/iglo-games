@@ -23,6 +23,6 @@ devices = []
 ports = []
 base_create_json = '''
 {
-  "HostConfig": {"NetworkMode": "none"}
+  "HostConfig": {"NetworkMode": "none", "CapAdd": ["NET_ADMIN"], "CapDrop": ["NET_RAW"]}
 }
 '''

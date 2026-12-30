@@ -74,6 +74,25 @@ do not contain the streamed pad. Wolf needs the real major and minor
 numbers for its virtual controller. Verify the device against sysfs
 and the matching udev entry. A 0:0 node means registration failed.
 
+A controller that drops and returns gets a new virtual pad. Wolf facb8e0
+runs `fake-udev` as root in the game container to remove the old pad and
+announce the new one. The kernel only lets a process with NET_ADMIN send
+that message. Without it the removal stops halfway, the old device node
+stays, and the running game never sees the new pad. So the
+`Iglo game session` app has this in `base_create_json`:
+
+```json
+"CapAdd": ["NET_ADMIN"], "CapDrop": ["NET_RAW"]
+```
+
+Root in the container, the entrypoint included, can then change addresses,
+routes and firewall rules, but only in the container's own network namespace.
+That namespace has loopback and nothing else. It does give container root
+more kernel code to reach. The game runs as UID 1000 with no effective
+capability. Add no other capability and keep the NET_RAW drop. The supervisor
+rejects any other combination, except a config that adds nothing.
+Checked on 2026-12-30.
+
 The two GPU nodes already available in the guest are card1 and
 renderD128. Do not mount the entire guest device tree. Check input
 after a real Pi launch. A host simulation without Moonlight exercises
