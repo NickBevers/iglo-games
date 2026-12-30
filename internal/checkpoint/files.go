@@ -142,6 +142,9 @@ func (s *Store) save(dir *os.Root, game, source, name string) error {
 	if info.Size() < 0 || info.Size() > maxState {
 		return ErrInvalid
 	}
+	if err := s.CheckSpace(info.Size()); err != nil {
+		return err
+	}
 	// A link shares permissions. Never chmod a profile supplied inode.
 	if info.Mode() == 0600 {
 		err = s.root.Link(source, "checkpoints/"+game+"/"+name)
@@ -156,5 +159,55 @@ func (s *Store) save(dir *os.Root, game, source, name string) error {
 			return err
 		}
 	}
+	if err := s.CheckSpace(2 * info.Size()); err != nil {
+		return err
+	}
 	return publish(dir, name, f, info.Size())
+}
+
+func (s *Store) LastSize(game string) (int64, error) {
+	entries, err := s.List(game)
+	if err != nil || len(entries) == 0 {
+		return 0, err
+	}
+	return s.stateSize(game, entries[0].ID)
+}
+
+func (s *Store) stateSize(game, id string) (int64, error) {
+	info, err := s.root.Lstat("checkpoints/" + game + "/" + id + ".state")
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+func (s *Store) CheckLoad(game, id string) error {
+	if !validGame(game) || !validID.MatchString(id) {
+		return ErrInvalid
+	}
+	copySize, err := s.stateSize(game, id)
+	if err != nil {
+		return err
+	}
+	return s.checkCopy(game, copySize)
+}
+
+func (s *Store) checkCopy(game string, copySize int64) error {
+	last, err := s.LastSize(game)
+	if err != nil {
+		return err
+	}
+	return s.CheckSpace(last + copySize)
+}
+
+func (s *Store) CheckSpace(bytes int64) error {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(s.profile, &stat); err != nil {
+		return err
+	}
+	available := uint64(stat.Bavail) * uint64(stat.Bsize)
+	if available < s.Reserve || available-s.Reserve < uint64(bytes) {
+		return ErrSpace
+	}
+	return nil
 }

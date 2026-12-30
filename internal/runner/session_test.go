@@ -1,0 +1,579 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/NickBevers/iglo-games/internal/checkpoint"
+)
+
+var testStem = strings.TrimSuffix(filepath.Base(string(game)), ".GBA")
+var testSlot = "/saves/sorted/core/" + testStem + ".state"
+
+func TestMain(m *testing.M) {
+	if mode := os.Getenv("IGLO_RUNNER_FAKE"); mode != "" {
+		if os.Args[1] == "--features" {
+			fmt.Println("Features:\nIglo checkpoint stdin v1")
+			return
+		}
+		fakeRetroArch(mode)
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fakeRetroArch(mode string) {
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGTERM)
+	go func() { <-quit; os.Exit(0) }()
+	must := func(err error) {
+		if err != nil {
+			panic(err)
+		}
+	}
+	slot := "." + testSlot
+	must(os.MkdirAll(filepath.Dir(slot), 0700))
+	fmt.Print(strings.Repeat("noise", 100000))
+	scanner := bufio.NewScanner(os.Stdin)
+	saves := 0
+	if mode == "boot" {
+		saves = 10
+	}
+	isPaused := false
+	for scanner.Scan() {
+		fmt.Print("noise")
+		switch scanner.Text() {
+		case "GET_STATUS":
+			if mode == "boot" {
+				fmt.Print("GET_STATUS CONTENTLESS")
+				mode = "play"
+			} else if isPaused {
+				fmt.Println("GET_STATUS PAUSED GBA")
+			} else {
+				fmt.Println("GET_STATUS PLAYING GBA")
+			}
+		case "PAUSE_TOGGLE":
+			isPaused = !isPaused
+		case "IGLO_CHECKPOINT_SAVE 1":
+			saves++
+			switch mode {
+			case "exit":
+				return
+			case "silent":
+				continue
+			}
+			publish := func(path string) {
+				must(os.WriteFile(path+".pending", []byte(fmt.Sprint(saves)), 0600))
+				must(os.Rename(path+".pending", path))
+			}
+			publish(slot + suffix)
+			if mode == "two" {
+				publish("saves/" + filepath.Base(slot) + suffix)
+			}
+		case "LOAD_STATE_SLOT 999":
+			fmt.Print("LOAD_STATE_")
+			time.Sleep(time.Millisecond)
+			fmt.Print("SLOT 999")
+			state, err := os.ReadFile(slot + "999")
+			must(err)
+			must(os.WriteFile("saves/"+testStem+".srm", state, 0600))
+		default:
+			panic(scanner.Text())
+		}
+	}
+}
+
+func fakeConfig(t *testing.T, mode string) Config {
+	c := fixture(t)
+	t.Setenv("IGLO_RUNNER_FAKE", mode)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	bin, err := os.Executable()
+	check(t, err)
+	c.CheckpointRetroArch = bin
+	c.AutoSave = true
+	c.timing = sessionTiming{time.Minute, 600 * time.Millisecond, time.Second, time.Millisecond}
+	return c
+}
+
+func startSession(t *testing.T, c Config) (*Session, func()) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	started := make(chan *Session, 1)
+	c.OnSession = func(s *Session) { started <- s }
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx, game) }()
+	select {
+	case s := <-started:
+		stop := func() { cancel(); check(t, <-done) }
+		return s, stop
+	case err := <-done:
+		t.Fatalf("early exit %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return nil, nil
+}
+
+func wantBytes(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	check(t, err)
+	if string(got) != want {
+		t.Fatalf("%s got %q want %q", path, got, want)
+	}
+}
+
+func TestSessionLoad(t *testing.T) {
+	c := fakeConfig(t, "play")
+	slot := c.Profile + testSlot
+	check(t, os.MkdirAll(filepath.Dir(slot), 0700))
+	check(t, os.WriteFile(slot, []byte("original"), 0600))
+	srm := c.Profile + "/saves/" + testStem + ".srm"
+	check(t, os.WriteFile(srm, []byte("battery"), 0600))
+	s, stop := startSession(t, c)
+	ctx := t.Context()
+	e, err := s.Save(ctx, "First")
+	check(t, err)
+	if e.Kind != checkpoint.Manual || e.Name != "First" || e.Core != s.core {
+		t.Fatal(e)
+	}
+	for range 6 {
+		check(t, s.Load(ctx, e.ID))
+		wantBytes(t, slot+"999", "1")
+		wantBytes(t, slot, "original")
+	}
+	list, err := s.store.List(s.game)
+	check(t, err)
+	if len(list) != 2 || list[0].Kind != checkpoint.Auto {
+		t.Fatal(list)
+	}
+	dir := c.Profile + "/checkpoints/" + s.game + "/"
+	wantBytes(t, dir+list[0].ID+".state", "2")
+	stop()
+	wantBytes(t, slot, "original")
+	wantBytes(t, srm, "1")
+	files, err := filepath.Glob(dir + "backups/*.srm")
+	check(t, err)
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	wantBytes(t, files[0], "battery")
+	wantBytes(t, files[1], "1")
+	if _, err := s.Save(ctx, ""); !errors.Is(err, ErrNoSession) {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionBoot(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	stop()
+	t.Setenv("IGLO_RUNNER_FAKE", "boot")
+	c.Checkpoint = e.ID
+	s, stop = startSession(t, c)
+	_, err = s.SetPaused(t.Context(), true)
+	check(t, err)
+	slot := c.Profile + testSlot + "999"
+	wantBytes(t, slot, "1")
+	list, err := s.store.List(s.game)
+	check(t, err)
+	if len(list) != 1 {
+		t.Fatal(list)
+	}
+	stop()
+	if _, err := os.Stat(slot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+
+	missing := c
+	missing.CheckpointRetroArch += ".missing"
+	if err := missing.Run(t.Context(), game); !errors.Is(err, ErrCore) {
+		t.Fatal(err)
+	}
+	check(t, os.WriteFile(c.Core, []byte("other"), 0600))
+	if err := c.Run(t.Context(), game); !errors.Is(err, checkpoint.ErrCore) {
+		t.Fatal(err)
+	}
+	check(t, os.Remove(c.Profile+"/checkpoints/"+s.game+"/"+e.ID+".state"))
+	if err := c.Run(t.Context(), game); !errors.Is(err, checkpoint.ErrMissing) {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionPublishFailures(t *testing.T) {
+	for mode, want := range map[string]error{"silent": context.DeadlineExceeded, "exit": ErrNoSession, "two": checkpoint.ErrInvalid} {
+		t.Run(mode, func(t *testing.T) {
+			c := fakeConfig(t, mode)
+			s, stop := startSession(t, c)
+			_, err := s.Save(t.Context(), "")
+			if !errors.Is(err, want) {
+				t.Fatalf("got %v want %v", err, want)
+			}
+			stop()
+		})
+	}
+}
+
+func TestSessionTicks(t *testing.T) {
+	c := fakeConfig(t, "play")
+	c.timing.interval = 50 * time.Millisecond
+	s, stop := startSession(t, c)
+	defer stop()
+	pause := func(want bool) {
+		got, err := s.SetPaused(t.Context(), want)
+		check(t, err)
+		if got != want {
+			t.Fatal(got)
+		}
+	}
+	count := func() int {
+		list, err := s.store.List(s.game)
+		check(t, err)
+		return len(list)
+	}
+	pause(true)
+	pause(true)
+	initial := count()
+	time.Sleep(140 * time.Millisecond)
+	if count() != initial {
+		t.Fatal("tick saved while paused")
+	}
+	pause(false)
+	for range 4 {
+		_, err := s.Save(t.Context(), "")
+		check(t, err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for count() <= initial+4 {
+		if time.Now().After(deadline) {
+			t.Fatal("no tick")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSessionLoadOldestAuto(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	source := "saves/previous"
+	check(t, os.WriteFile(c.Profile+"/"+source, []byte("previous"), 0600))
+	now := time.Now().UTC().Truncate(time.Hour)
+	var oldest string
+	for i := range 10 {
+		e, err := s.store.Add(s.game, source, checkpoint.Auto, "", s.core, now.Add(time.Duration(i)))
+		check(t, err)
+		if i == 0 {
+			oldest = e.ID
+		}
+	}
+	check(t, s.Load(t.Context(), oldest))
+	wantBytes(t, c.Profile+testSlot+"999", "previous")
+	if _, err := s.store.Get(s.game, oldest, s.core); !errors.Is(err, checkpoint.ErrMissing) {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionRefusedLoad(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	source := "saves/other"
+	check(t, os.WriteFile(c.Profile+"/"+source, []byte("other"), 0600))
+	e, err := s.store.Add(s.game, source, checkpoint.Manual, "", strings.Repeat("0", 64), time.Now())
+	check(t, err)
+	if err := s.Load(t.Context(), e.ID); !errors.Is(err, checkpoint.ErrCore) {
+		t.Fatal(err)
+	}
+	check(t, os.Remove(c.Profile+"/checkpoints/"+s.game+"/"+e.ID+".state"))
+	if err := s.Load(t.Context(), e.ID); !errors.Is(err, checkpoint.ErrMissing) {
+		t.Fatal(err)
+	}
+	if regular(c.Profile + testSlot + suffix) {
+		t.Fatal("saved before checking entry")
+	}
+}
+
+func TestBrokenStoreFallback(t *testing.T) {
+	for _, profile := range []bool{false, true} {
+		c := fakeConfig(t, "play")
+		check(t, os.WriteFile(c.RetroArch, []byte("#!/bin/sh\necho stock > used\n"), 0700))
+		if profile {
+			link := t.TempDir() + "/profile"
+			check(t, os.Symlink(c.Profile, link))
+			c.Profile = link
+		} else {
+			check(t, os.Symlink(t.TempDir(), c.Profile+"/checkpoints"))
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		check(t, c.Run(ctx, game))
+		wantBytes(t, c.Profile+"/used", "stock\n")
+		c.Checkpoint = "missing"
+		if c.Run(t.Context(), game) == nil {
+			t.Fatal("boot accepted")
+		}
+	}
+}
+
+func TestBatteryCandidates(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		c := fakeConfig(t, "play")
+		s, stop := startSession(t, c)
+		entry, err := s.Save(t.Context(), "")
+		check(t, err)
+		for i := range 7 {
+			dir := fmt.Sprintf("%s/saves/%d", c.Profile, i)
+			check(t, os.MkdirAll(dir, 0700))
+			check(t, os.WriteFile(dir+"/"+testStem+".srm", []byte(fmt.Sprint(i)), 0600))
+		}
+		want := 7
+		if local {
+			want = 1
+			check(t, os.WriteFile(filepath.Dir(c.Profile+testSlot)+"/"+testStem+".srm", []byte("local"), 0600))
+		}
+		check(t, s.Load(t.Context(), entry.ID))
+		stop()
+		files, err := filepath.Glob(c.Profile + "/checkpoints/*/backups/*.srm")
+		check(t, err)
+		if len(files) != want {
+			t.Fatal(files)
+		}
+		if local {
+			wantBytes(t, files[0], "local")
+		}
+	}
+}
+
+func TestBatteryUnsettled(t *testing.T) {
+	c := fakeConfig(t, "play")
+	path := c.Profile + "/saves/" + testStem + ".srm"
+	check(t, os.WriteFile(path, []byte("original"), 0600))
+	s, stop := startSession(t, c)
+	defer stop()
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	check(t, s.Load(t.Context(), e.ID))
+	_, err = s.SetPaused(t.Context(), true)
+	check(t, err)
+	check(t, os.Truncate(path, 0))
+	if err := s.Load(t.Context(), e.ID); err == nil {
+		t.Fatal("loaded during truncate")
+	}
+	go func() { time.Sleep(10 * time.Millisecond); os.WriteFile(path, []byte("complete"), 0600) }()
+	check(t, s.Load(t.Context(), e.ID))
+	files, err := filepath.Glob(c.Profile + "/checkpoints/*/backups/*.srm")
+	check(t, err)
+	if len(files) != 2 {
+		t.Fatal(files)
+	}
+	wantBytes(t, files[1], "complete")
+}
+
+func TestRunnerKilledDuringSession(t *testing.T) {
+	if raw := os.Getenv("IGLO_CRASH_CONFIG"); raw != "" {
+		var c Config
+		check(t, json.Unmarshal([]byte(raw), &c))
+		c.AutoSave = true
+		t.Setenv("IGLO_RUNNER_FAKE", "play")
+		c.OnSession = func(s *Session) {
+			e, err := s.Save(t.Context(), "first")
+			check(t, err)
+			check(t, s.Load(t.Context(), e.ID))
+			_, err = s.SetPaused(t.Context(), true)
+			check(t, err)
+			check(t, syscall.Kill(os.Getpid(), syscall.SIGKILL))
+		}
+		check(t, c.Run(t.Context(), game))
+		return
+	}
+	c := fakeConfig(t, "play")
+	slot := c.Profile + testSlot
+	check(t, os.MkdirAll(filepath.Dir(slot), 0700))
+	check(t, os.WriteFile(slot, []byte("player"), 0600))
+	battery := c.Profile + "/saves/" + testStem + ".srm"
+	check(t, os.WriteFile(battery, []byte("original"), 0600))
+	raw, err := json.Marshal(map[string]string{"Profile": c.Profile, "Core": c.Core, "Library": c.Library, "RetroArch": c.RetroArch, "CheckpointRetroArch": c.CheckpointRetroArch})
+	check(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.CheckpointRetroArch, "-test.run=^TestRunnerKilledDuringSession$")
+	cmd.Env = append(os.Environ(), "IGLO_RUNNER_FAKE=", "IGLO_CRASH_CONFIG="+string(raw))
+	out, err := cmd.CombinedOutput()
+	if err == nil || ctx.Err() != nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+		t.Fatalf("%v %s", err, out)
+	}
+	// The emulator inherits the lock until it sees EOF on stdin.
+	lock, err := os.Open(c.Profile + "/.iglo-games.lock")
+	check(t, err)
+	defer lock.Close()
+	for {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != syscall.EWOULDBLOCK {
+			check(t, err)
+			break
+		}
+		check(t, delay(ctx, 10*time.Millisecond))
+	}
+	check(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_UN))
+	wantBytes(t, slot, "player")
+	wantBytes(t, battery, "1")
+	wantBytes(t, slot+"999", "1")
+	s, stop := startSession(t, c)
+	list, err := s.store.List(s.game)
+	check(t, err)
+	if len(list) != 2 {
+		t.Fatal(list)
+	}
+	check(t, s.Load(ctx, list[0].ID))
+	wantBytes(t, slot+"999", "2")
+	stop()
+	wantBytes(t, slot, "player")
+	if _, err := os.Stat(slot + "999"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	dir := c.Profile + "/checkpoints/" + s.game + "/"
+	files, err := filepath.Glob(dir + "backups/*.srm")
+	check(t, err)
+	if len(files) < 1 {
+		t.Fatal(files)
+	}
+	wantBytes(t, files[0], "original")
+	for i, e := range list {
+		wantBytes(t, dir+e.ID+".state", fmt.Sprint(2-i))
+	}
+}
+
+func TestSessionSpace(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	_, err = operate(s, t.Context(), time.Second, func(ctx context.Context) (bool, error) {
+		s.store.Reserve = ^uint64(0)
+		return false, s.tick()
+	})
+	if err != checkpoint.ErrSpace {
+		t.Errorf("tick %v", err)
+	}
+	if _, err := s.Save(t.Context(), ""); err != checkpoint.ErrSpace {
+		t.Errorf("manual %v", err)
+	}
+	if err := s.Load(t.Context(), e.ID); err != checkpoint.ErrSpace {
+		t.Errorf("load %v", err)
+	}
+	if _, err := s.SetPaused(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	wantBytes(t, c.Profile+testSlot+suffix, "1")
+}
+
+func TestUndoMinute(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	for range 3 {
+		check(t, s.Load(t.Context(), e.ID))
+	}
+	list, err := s.store.List(s.game)
+	check(t, err)
+	if len(list) != 2 {
+		t.Fatal(len(list))
+	}
+	_, err = operate(s, t.Context(), time.Second, func(context.Context) (bool, error) {
+		s.lastUndo = s.lastUndo.Add(-time.Minute)
+		return false, nil
+	})
+	check(t, err)
+	check(t, s.Load(t.Context(), e.ID))
+	list, err = s.store.List(s.game)
+	check(t, err)
+	if len(list) != 3 || list[0].Kind != checkpoint.Auto {
+		t.Fatal(list)
+	}
+
+}
+
+func TestBatteryRetention(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	defer stop()
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	path := c.Profile + "/saves/" + testStem + ".srm"
+	for i := range 14 {
+		check(t, os.WriteFile(path, []byte(fmt.Sprint(i+10)), 0600))
+		check(t, s.Load(t.Context(), e.ID))
+		_, err = s.SetPaused(t.Context(), true)
+		check(t, err)
+	}
+	files, err := filepath.Glob(c.Profile + "/checkpoints/*/backups/*.srm")
+	check(t, err)
+	if len(files) != 11 {
+		t.Fatal(len(files))
+	}
+	wantBytes(t, files[0], "10")
+	wantBytes(t, files[1], "14")
+}
+
+func TestFirstBatteryCopies(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, err := c.newSession(Game(game), c.Core)
+	check(t, err)
+	defer s.close()
+	dir := "checkpoints/" + s.game + "/backups"
+	check(t, s.root.MkdirAll(dir, 0700))
+	path := "saves/live.srm"
+	for i := range 52 {
+		s.firstBattery = false
+		check(t, s.root.WriteFile(path, []byte(fmt.Sprint(i)), 0600))
+		check(t, s.backup(t.Context(), dir, path))
+	}
+	files, err := os.ReadDir(c.Profile + "/" + dir)
+	check(t, err)
+	if len(files) != 50 {
+		t.Fatal(len(files))
+	}
+	wantBytes(t, c.Profile+"/"+dir+"/"+files[0].Name(), "2")
+	check(t, s.root.WriteFile(path, []byte("new"), 0600))
+	check(t, s.backup(t.Context(), dir, path))
+	s.firstBattery = false
+	check(t, s.backup(t.Context(), dir, path))
+	files, err = os.ReadDir(c.Profile + "/" + dir)
+	check(t, err)
+	if len(files) != 50 || !strings.HasSuffix(files[49].Name(), firstSuffix) {
+		t.Fatal(files)
+	}
+	wantBytes(t, c.Profile+"/"+dir+"/"+files[49].Name(), "new")
+}
+
+func TestReservedCleanupFailure(t *testing.T) {
+	c := fakeConfig(t, "play")
+	s, stop := startSession(t, c)
+	e, err := s.Save(t.Context(), "")
+	check(t, err)
+	check(t, s.Load(t.Context(), e.ID))
+	_, err = s.SetPaused(t.Context(), true)
+	check(t, err)
+	path := c.Profile + testSlot + "999"
+	check(t, os.Remove(path))
+	check(t, os.Mkdir(path, 0700))
+	check(t, os.WriteFile(path+"/keep", nil, 0600))
+	stop()
+}

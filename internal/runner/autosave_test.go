@@ -1,30 +1,10 @@
 package runner
 
 import (
-	"context"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
-
-func TestCheckpointRunnerSendsOneCommandPerTick(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-ec", `
-for tick in 1 2 3; do
-    IFS= read -r line
-    test "$line" = "IGLO_CHECKPOINT_SAVE 1"
-done
-`)
-	if err := executeWithCheckpoints(ctx, cmd, 5*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
-	if ctx.Err() != nil {
-		t.Fatal(ctx.Err())
-	}
-}
 
 func TestCheckpointRequiresOptInAndPatchedRetroArch(t *testing.T) {
 	c := fixture(t)

@@ -37,6 +37,7 @@ type Entry struct {
 }
 
 var (
+	ErrSpace   = errors.New("disk_full")
 	ErrMissing = errors.New("checkpoint_missing")
 	ErrCore    = errors.New("core_mismatch")
 	ErrLimit   = errors.New("checkpoint_limit")
@@ -78,7 +79,11 @@ func clean(name string) (string, error) {
 	return name, nil
 }
 
-type Store struct{ root *os.Root }
+type Store struct {
+	root    *os.Root
+	profile string
+	Reserve uint64
+}
 
 func Open(profile string) (*Store, error) {
 	profile = path.Clean(profile)
@@ -91,7 +96,7 @@ func Open(profile string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{root}, nil
+	return &Store{root, profile, 2 << 30}, nil
 }
 
 func (s *Store) Close() error { return s.root.Close() }
@@ -273,6 +278,9 @@ func (s *Store) CopyState(game, id, core, destination string) error {
 		return ErrInvalid
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := s.checkCopy(game, info.Size()); err != nil {
 		return err
 	}
 	if err := publish(p, name, f, info.Size()); err != nil {

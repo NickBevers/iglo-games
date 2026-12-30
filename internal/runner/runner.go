@@ -14,11 +14,12 @@ import (
 )
 
 var (
-	ErrMissing  = errors.New("game_missing")
-	ErrCore     = errors.New("core_missing")
-	ErrBusy     = errors.New("session_busy")
-	ErrHost     = errors.New("host_offline")
-	ErrEmulator = errors.New("emulator_failed")
+	ErrNoSession = errors.New("no_session")
+	ErrMissing   = errors.New("game_missing")
+	ErrCore      = errors.New("core_missing")
+	ErrBusy      = errors.New("session_busy")
+	ErrHost      = errors.New("host_offline")
+	ErrEmulator  = errors.New("emulator_failed")
 )
 
 // Config holds trusted absolute host paths. Profile is a dedicated home
@@ -29,7 +30,10 @@ type Config struct {
 	Cores                       string // Trusted directory for RunGame.
 	Dolphin                     string // Standalone Dolphin AppImage for RunGame.
 	AutoSave                    bool   // Periodic checkpoints for RetroArch.
-	CheckpointRetroArch         string // Optional trusted binary for checkpoint-enabled sessions.
+	CheckpointRetroArch         string // Optional trusted binary for checkpoints.
+	Checkpoint                  string
+	OnSession                   func(*Session)
+	timing                      sessionTiming
 }
 
 // GBA is a catalog path like roms/gba/Game.gba. Only a trusted local
@@ -89,6 +93,9 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	if !hostPath(c.Library) || !hostPath(c.Profile) || strings.Contains(c.Profile, "|") {
 		return ErrHost
 	}
+	if c.Checkpoint != "" && (!c.AutoSave || emu == dolphin) {
+		return ErrNoSession
+	}
 	file := filepath.Join(c.Library, string(rom))
 	if !hostPath(file) || !rom.Valid(c.Library) {
 		return ErrMissing
@@ -110,6 +117,8 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	}
 
 	var cmd *exec.Cmd
+	var session *Session
+	var stop context.CancelFunc
 	if emu == dolphin {
 		if !hostPath(c.Dolphin) || !regular(c.Dolphin) {
 			return ErrHost
@@ -121,6 +130,9 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		// RetroArch v1.22.2 retroarch.c, checked 2026-12-21. Keep the
 		// profile in charge of save directories and controller bindings.
 		cfg := filepath.Join(c.Profile, ".config", "retroarch", "retroarch.cfg")
+		if c.Checkpoint != "" && c.CheckpointRetroArch == "" && !regular(c.RetroArch) {
+			return ErrCore
+		}
 		if !hostPath(c.RetroArch) || !hostPath(core) || !regular(cfg) || !regular(c.RetroArch) {
 			return ErrHost
 		}
@@ -133,7 +145,20 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 				patched = c.RetroArch
 			}
 			if hostPath(patched) && regular(patched) && c.supportsCheckpoints(ctx, patched) {
-				c.RetroArch = patched
+				session, err = c.newSession(rom, core)
+				if err == nil {
+					c.RetroArch = patched
+					defer session.close()
+					ctx, stop = context.WithCancel(ctx)
+					defer stop()
+				} else if c.Checkpoint != "" {
+					return err
+				} else {
+					c.AutoSave = false
+					log.Print("Checkpoint setup failed. Starting without checkpoints.")
+				}
+			} else if c.Checkpoint != "" {
+				return ErrCore
 			} else {
 				c.AutoSave = false
 				if ctx.Err() == nil {
@@ -165,10 +190,6 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		cmd = exec.CommandContext(ctx, c.RetroArch, args...)
 	}
 
-	return c.execute(ctx, cmd, lock, emu)
-}
-
-func (c Config) execute(ctx context.Context, cmd *exec.Cmd, lock *os.File, emu emulator) error {
 	cmd.Dir = c.Profile
 	cmd.Env = append(cmd.Environ(), "HOME="+c.Profile,
 		"XDG_CONFIG_HOME="+filepath.Join(c.Profile, ".config"),
@@ -184,8 +205,8 @@ func (c Config) execute(ctx context.Context, cmd *exec.Cmd, lock *os.File, emu e
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	}
 	cmd.WaitDelay = 10 * time.Second
-	if c.AutoSave && emu != dolphin {
-		return executeWithCheckpoints(ctx, cmd, time.Minute)
+	if session != nil {
+		return session.run(ctx, cmd, c, stop)
 	}
 	return waitForEmulator(ctx, cmd)
 }
@@ -197,7 +218,11 @@ func waitForEmulator(ctx context.Context, cmd *exec.Cmd) error {
 		}
 		return ErrHost
 	}
-	if err := cmd.Wait(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	return waitResult(cmd.Wait())
+}
+
+func waitResult(err error) error {
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return ErrEmulator
 	}
 	return nil

@@ -315,3 +315,18 @@ func TestConcurrentDelete(t *testing.T) {
 		t.Fatal("lost save")
 	}
 }
+
+func TestCopySpace(t *testing.T) {
+	s := setup(t)
+	e := add(t, s, Manual, start)
+	s.Reserve = ^uint64(0)
+	if _, err := s.Add(game, "source", Auto, "", core, start.Add(time.Minute)); err != ErrSpace {
+		t.Errorf("save %v", err)
+	}
+	if err := s.CopyState(game, e.ID, core, "slot999"); err != ErrSpace {
+		t.Fatal(err)
+	}
+	if _, err := s.root.Stat("slot999"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
