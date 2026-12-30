@@ -54,9 +54,7 @@ func NewBrokered(c *Catalog, tokens map[string]string, client LaunchBroker) (*Se
 	s.host = &trialBackend{catalog: &s.catalog, broker: client}
 	s.checkpointRoutes(client)
 	s.eventRoutes(client)
-	if source, ok := client.(recentBroker); ok {
-		s.mux.HandleFunc("GET "+base+"/recent", s.recent(source))
-	}
+	s.recentRoutes(client)
 	return s, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/NickBevers/iglo-games/internal/pokemongift"
 	"github.com/NickBevers/iglo-games/internal/runner"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
@@ -17,16 +18,22 @@ func TestHistoryBoundToSupervisorDevice(t *testing.T) {
 	if _, err := s.Recent("one"); err != errors.ErrUnsupported {
 		t.Fatal("lab history enabled")
 	}
+	if err := s.RemoveRecent("one", strings.Repeat("A", 43), ""); err != errors.ErrUnsupported {
+		t.Fatal(err)
+	}
 	s.historyDir = replayDir(t)
 	id := strings.Repeat("A", 43)
-	s.record("two", id)
+	s.record("two", id, "")
 	if _, err := s.Recent("two"); err != runner.ErrHost {
 		t.Fatal("other TV accepted")
 	}
 	if ids, err := s.Recent("one"); err != nil || len(ids) != 0 {
 		t.Fatal("other TV recorded")
 	}
-	s.record("one", id)
+	s.record("one", id, "")
+	if err := s.RemoveRecent("two", id, ""); err != runner.ErrHost {
+		t.Fatal(err)
+	}
 	restarted := &Supervisor{device: "one", historyDir: s.historyDir}
 	if ids, err := restarted.Recent("one"); err != nil || len(ids) != 1 || ids[0] != id {
 		t.Fatal("history lost on restart")
@@ -45,11 +52,14 @@ func TestHistoryWaitsForHandoff(t *testing.T) {
 	if uid == 0 {
 		uid = 1000
 	}
-	const rom runner.Game = "roms/gb/Example.gb"
-	if os.MkdirAll(dir+"/roms/gb", 0700) != nil || os.WriteFile(dir+"/"+string(rom), nil, 0600) != nil {
+	const rom runner.Game = "roms/nds/Example.nds"
+	if os.MkdirAll(dir+"/roms/nds", 0700) != nil || os.WriteFile(dir+"/"+string(rom), append(make([]byte, 12), "CPUE"...), 0600) != nil {
 		t.Fatal("fixture")
 	}
-	s := &Supervisor{ctx: t.Context(), device: "tv", historyDir: replayDir(t), used: map[string]bool{},
+	if os.MkdirAll(dir+"/event-saves/nds", 0700) != nil || os.WriteFile(dir+"/event-saves/nds/Example.srm", make([]byte, pokemongift.SaveSize), 0600) != nil {
+		t.Fatal("fixture")
+	}
+	s := &Supervisor{ctx: t.Context(), device: "tv", library: dir, profile: dir, historyDir: replayDir(t), used: map[string]bool{},
 		selectGame: func(string) (runner.Game, error) { return rom, nil },
 	}
 	id := strings.Repeat("A", 43)
@@ -73,7 +83,7 @@ func TestHistoryWaitsForHandoff(t *testing.T) {
 				}
 			}}, nil
 		}
-		if _, err := s.Prepare(t.Context(), "tv", strconv.Itoa(i), id, false); err != nil {
+		if _, err := s.Prepare(t.Context(), "tv", strconv.Itoa(i), id, false, "event"); err != nil {
 			t.Fatal(err)
 		}
 		if ids, err := s.Recent("tv"); err != nil || len(ids) != 0 {
@@ -90,7 +100,7 @@ func TestHistoryWaitsForHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		ids, err := s.Recent("tv")
-		if err != nil || !handedOff && len(ids) != 0 || handedOff && (len(ids) != 1 || ids[0] != id) {
+		if err != nil || !handedOff && len(ids) != 0 || handedOff && (len(ids) != 1 || ids[0] != id+":event") {
 			t.Fatal("wrong history after handoff", err)
 		}
 	}

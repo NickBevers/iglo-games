@@ -174,7 +174,7 @@ func (s *Supervisor) run(a *attempt, game runner.Game) {
 			l.Checkpoint = a.checkpoint
 			l.Save = a.save
 			if s.historyDir != "" {
-				l.HandedOff = func() { s.record(s.device, a.game) }
+				l.HandedOff = func() { s.record(s.device, a.game, a.save) }
 			}
 		}
 		a.id, err = g.Prepare(s.device, a.request, game)

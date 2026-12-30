@@ -66,7 +66,7 @@ func (s *Supervisor) Event(device string, q events.Request) (any, error) {
 			return trial.ErrRequest
 		}
 		var e error
-		out, e = g.Import(q.ID, q.Digest)
+		out, e = s.importGift(q, g.Store, g.Import)
 		return e
 	})
 	return out, err
@@ -93,4 +93,13 @@ func (s *Supervisor) withAdmission(guard func(string, func() error) error, work 
 		err = events.ErrUnavailable
 	}
 	return err
+}
+
+func (s *Supervisor) importGift(q events.Request, store savefile.Store, apply func(string, string) (any, error)) (any, error) {
+	first := q.Verb == "apply" && !store.HasEvent()
+	out, err := apply(q.ID, q.Digest)
+	if err == nil && first {
+		s.record(s.device, q.Game, "event")
+	}
+	return out, err
 }

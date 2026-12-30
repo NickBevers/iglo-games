@@ -144,8 +144,14 @@ func runCatalog(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	if ids, err := c.Recent(ctx, "tv"); err != nil || len(ids) != 20 || ids[0] != game || ids[19] != "T"+game[1:] {
+	if ids, err := c.Recent(ctx, "tv"); err != nil || len(ids) != 20 || ids[0] != game+":event" || ids[19] != "T"+game[1:]+":event" {
 		t.Fatal("recent list truncated", err)
+	}
+	if err := c.RemoveRecent(ctx, "tv", game, "event"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveRecent(ctx, "disabled", game, ""); err != errors.ErrUnsupported {
+		t.Fatal(err)
 	}
 	if _, err := c.Recent(ctx, "disabled"); !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatal("legacy broker not recognized")

@@ -8,11 +8,11 @@ import (
 	"github.com/NickBevers/iglo-games/internal/runner"
 )
 
-func (s *Supervisor) record(device, gameID string) {
+func (s *Supervisor) record(device, gameID, save string) {
 	if s.historyDir == "" || s.device != device {
 		return
 	}
-	if history.Record(s.historyDir, device, gameID) != nil {
+	if history.Record(s.historyDir, device, gameID, save) != nil {
 		log.Print("Could not save recent games.")
 	}
 }
@@ -26,4 +26,14 @@ func (s *Supervisor) Recent(device string) ([]string, error) {
 		return nil, errors.ErrUnsupported
 	}
 	return history.Recent(s.historyDir, device)
+}
+
+func (s *Supervisor) RemoveRecent(device, id, save string) error {
+	if device == "" || device != s.device {
+		return runner.ErrHost
+	}
+	if s.historyDir == "" {
+		return errors.ErrUnsupported
+	}
+	return history.Remove(s.historyDir, device, id, save)
 }

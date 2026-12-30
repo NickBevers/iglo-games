@@ -14,13 +14,13 @@ type recentSource interface {
 	Recent(device string) ([]string, error)
 }
 
-// Only opaque IDs cross this socket. The public catalog supplies metadata.
+// Only opaque IDs and save names cross this socket. The public catalog supplies metadata.
 func validRecent(ids []string) bool {
 	if len(ids) > history.Limit {
 		return false
 	}
 	for _, id := range ids {
-		if !history.ValidID(id) {
+		if _, _, ok := history.ParseKey(id); !ok {
 			return false
 		}
 	}
@@ -65,4 +65,43 @@ func (c *Client) Recent(ctx context.Context, device string) ([]string, error) {
 		return nil, runner.ErrHost
 	}
 	return ids, nil
+}
+
+type recentRemover interface {
+	RemoveRecent(device, id, save string) error
+}
+
+func removeRecentReply(host Handler, device, key string) string {
+	id, save, ok := history.ParseKey(key)
+	if !ok {
+		return "invalid_request"
+	}
+	h, ok := host.(recentRemover)
+	if !ok {
+		return "unsupported"
+	}
+	err := h.RemoveRecent(device, id, save)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return "unsupported"
+	}
+	if err != nil {
+		return "host_offline"
+	}
+	return "ok"
+}
+
+func (c *Client) RemoveRecent(ctx context.Context, device, id, save string) error {
+	if !token.MatchString(device) || !history.ValidEntry(id, save) {
+		return runner.ErrHost
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	switch c.call(ctx, "remove_recent "+device+" "+history.Key(id, save)) {
+	case "ok":
+		return nil
+	case "unsupported", "invalid_request":
+		return errors.ErrUnsupported
+	default:
+		return runner.ErrHost
+	}
 }

@@ -81,11 +81,25 @@ the graphics path but cannot verify controller hotplug.
 
 ## Home and recent games
 
-A successful handoff writes opaque game IDs and play times into
-private files for the paired device. The supervisor owns `/var/lib/iglo-direct/history` with mode 0700
-and atomic mode 0600 files. The authenticated endpoint
-`GET /api/gaming/tv/v1/recent` returns up to 20 available games. An
-unused or canceled reservation does not update history.
+A successful handoff records the game ID, save and play time for the paired TV.
+An unused or canceled reservation changes nothing. The first gift creates
+the event save and records it too. The supervisor owns
+`/var/lib/iglo-direct/history` with mode 0700 and atomic mode 0600 files.
+
+Both routes require authentication and an empty body. Use the base
+`/api/gaming/tv/v1`.
+
+* `GET /recent` returns `{"games":[]}` with up to 20 available entries, newest first.
+  Each entry matches `GET /games`. Only event saves add `"save":"event"`.
+  Both saves can appear for one game.
+* `DELETE /recent/{id}` removes the main entry. Use `?save=event` for the event
+  entry. Other queries return 400 `invalid_request`. A malformed ID returns
+  404 `game_missing`. A valid ID returns 204 even if the entry or game is gone.
+  Only this TV's list changes. Saves, checkpoints, backups and play continue
+  unchanged. Playing again adds the entry again.
+
+Missing history support returns 404 `unavailable`. Broker failures return
+503 `host_offline`.
 
 The TV releases its specific launch after Moonlight exits. The supervisor
 checks the TV, reservation, Wolf identity, app, runner and session again.
