@@ -31,6 +31,9 @@ if [ "$#" = 7 ]; then
     grep -q '^savestate_auto_load = "false"$' "$7"
     grep -q '^pause_nonactive = "false"$' "$7"
     grep -q '^input_pause_toggle = "nul"$' "$7"
+    grep -q '^input_pause_toggle_btn = "nul"$' "$7"
+    grep -q '^input_pause_toggle_axis = "nul"$' "$7"
+    grep -q '^input_pause_toggle_mbtn = "nul"$' "$7"
     ! grep -q '^state_slot' "$7"
 fi
 `

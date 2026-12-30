@@ -16,15 +16,12 @@ Goal: a controller chord during a game opens a menu inside the stream to save a 
 5. Safety: the runner never writes the `.srm`. Load through reserved slot 1000, which RetroArch's own menu can't reach, so the player's slot 0 is never touched. Refuse a checkpoint from another core version.
    Decided 2026-12-30: a load also brings back the in-game save from that checkpoint, so the game and its save always match. RetroArch 1.22.2 writes that save to the `.srm` within ten seconds, not only on quit. `block_sram_overwrite` stays off. Before every load the runner copies the `.srm`. The first copy of a session is never pruned by later loads. A load during play always saves a checkpoint of the current state first. These undo checkpoints have their own limit of ten, so they never push out minute checkpoints.
 
-## Part 2: the in-game menu (iglo-games, on the Gaming host)
-Moonlight owns the TV screen while a game runs, so Iglo Home can't draw on top of it. The goal is a menu that opens without closing the stream, so Resume is instant.
+## Part 2: the game menu
 
-6. Chord: hold Select and press R. RetroArch on the host catches it next to its other hotkeys, pauses the game and opens the menu.
-7. Menu in the stream (first choice): the runner on the Gaming host draws the menu inside the Wolf session, on top of the paused game. Moonlight keeps running and the menu arrives as part of the video. Spike first: check against Wolf facb8e0 whether a second window can join the game's compositor, or whether the runner should draw into RetroArch itself (a small patch next to `IGLO_CHECKPOINT_SAVE`, using its on-screen widgets).
-7a. Decided 2026-12-30: a layer-shell overlay window in the game's own Sway, drawn by the runner. RetroArch keeps its focus and stays paused. The runner reads the chord and holds the controller while the menu is open. GameCube is left out at first. A Docker test comes first, then one live session on a copied profile, with a separate go.
-8. The menu has the same look and words as Iglo Home: Resume, Save checkpoint (name from a short on-screen keyboard, or the time by default), Load checkpoint (name and time), Quit game. The catalog serves the list, so the menu and the TV screens stay the same.
-9. Fallback if the spike fails (this part is iglo-home): iglo-home catches the chord in `withMoonlight`, the Wolf session stays alive while Moonlight closes, Iglo Home shows the menu, then reconnects. Check if Wolf facb8e0 and Moonlight 6.2.0 allow that. Last resort: relaunch from the checkpoint saved at the chord, a few seconds of loading.
-10. The chord never reaches the game as a plain R press: a short hold is needed, and the menu ignores input for half a second after it opens.
+6. Hold Select for 100 ms. Keep it down and hold R for 150 ms. The runner watches the pad. RetroArch sees the original presses and releases.
+7. The runner pauses the game and shows a translucent menu in Sway. Moonlight keeps streaming. The runner takes the pad after all buttons come up. The first 500 ms of menu input are ignored.
+8. Resume, Save checkpoint, Load checkpoint and Quit game use the current session. GameCube has no menu. See [the game menu](in-game-menu.md).
+9. Test in Docker first. A live test needs separate approval and a copied profile.
 
 ## Part 3: events (iglo-games adapters, iglo-home screen)
 Scope: Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). Other games are left out.
@@ -48,6 +45,4 @@ Scope: Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). Other gam
 20. Astra 6.3 builds, Opus reviews. PRs per repo. Deploy only on your go.
 
 ## Open questions
-- Select + R as the chord, or another pair?
-- If neither the menu in the stream nor a kept session works, is a short reload on Resume acceptable?
 - Should Resume always save an auto checkpoint, so the last minute is never lost?

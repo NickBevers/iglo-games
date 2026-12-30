@@ -21,6 +21,9 @@ savestate_auto_save = "false"
 savestate_auto_load = "false"
 pause_nonactive = "false"
 input_pause_toggle = "nul"
+input_pause_toggle_btn = "nul"
+input_pause_toggle_axis = "nul"
+input_pause_toggle_mbtn = "nul"
 `
 
 // The direct host's RetroArch v1.22.2 only saves to the current manual slot
@@ -65,6 +68,7 @@ type Session struct {
 	root                         *os.Root
 	game, core, stem, slot, tree string
 	pausedSinceLoad              bool
+	tvPaused, menuPaused         bool
 	loaded, firstBattery         bool
 	stateSize                    int64
 	logged                       map[string]bool
@@ -148,6 +152,9 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 				finished <- err
 				return
 			}
+		}
+		if c.Menu != nil {
+			go c.Menu(context.WithValue(ctx, menuKey{}, true), s, stop)
 		}
 		s.serve()
 		finished <- nil

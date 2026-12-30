@@ -678,3 +678,45 @@ func TestReservedCleanupFailure(t *testing.T) {
 	check(t, os.WriteFile(path+"/keep", nil, 0600))
 	stop()
 }
+
+func TestMenuAndTVPause(t *testing.T) {
+	for _, mode := range []string{"play", "event"} {
+		t.Run(mode, func(t *testing.T) {
+			c := fakeConfig(t, mode)
+			if mode == "event" {
+				c.Save = mode
+				check(t, os.MkdirAll(c.Profile+"/event-saves/mGBA", 0700))
+				check(t, os.WriteFile(c.Profile+"/event-saves/mGBA/"+testStem+".srm", []byte("battery"), 0600))
+			}
+			opened := make(chan context.Context, 1)
+			c.Menu = func(ctx context.Context, _ *Session, _ context.CancelFunc) { opened <- ctx }
+			s, stop := startSession(t, c)
+			defer stop()
+			menu := <-opened
+			tv := t.Context()
+			pause := func(ctx context.Context, on, want bool) {
+				t.Helper()
+				got, err := s.SetPaused(ctx, on)
+				check(t, err)
+				if got != want {
+					t.Fatal(got)
+				}
+			}
+			pause(menu, true, true)
+			e, err := s.Save(menu, "test")
+			check(t, err)
+			pause(tv, true, true)
+			check(t, s.Load(tv, e.ID))
+			pause(menu, false, true)
+			pause(menu, true, true)
+			pause(tv, false, true)
+			check(t, s.Load(menu, e.ID))
+			entries, err := s.List(menu)
+			check(t, err)
+			if len(entries) != 2 || entries[0].Kind != checkpoint.Undo || entries[1].ID != e.ID {
+				t.Fatal(entries)
+			}
+			pause(menu, false, false)
+		})
+	}
+}

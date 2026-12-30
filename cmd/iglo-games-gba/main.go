@@ -11,12 +11,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/NickBevers/iglo-games/internal/gamemenu"
 	"github.com/NickBevers/iglo-games/internal/runner"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
 func main() {
 	var c runner.Config
+	c.Menu = func(ctx context.Context, s *runner.Session, quit context.CancelFunc) { gamemenu.Run(ctx, s, quit) }
 	flag.StringVar(&c.RetroArch, "retroarch", "", "absolute path to RetroArch")
 	flag.StringVar(&c.CheckpointRetroArch, "checkpoint-retroarch", "", "optional trusted RetroArch binary for checkpoint-enabled games")
 	flag.StringVar(&c.Core, "core", "", "absolute path to the mGBA core")
