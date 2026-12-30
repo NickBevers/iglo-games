@@ -1,0 +1,96 @@
+// Package emeraldgift queues ticket deliveries in English Pokémon Emerald.
+package emeraldgift
+
+import (
+	"bytes"
+	"encoding/binary"
+)
+
+// Checked on 2026-12-30 against pret/pokeemerald commit
+// d2e25d26edb99e4341377c8c42af1c41e452a635 (2026-12-23), save.c and global.h.
+const (
+	SaveSize   = 128 * 1024
+	sectorSize = 4096
+	sections   = 14
+	slotSize   = sections * sectorSize
+)
+
+var le = binary.LittleEndian
+
+type slot struct {
+	counter uint32
+	offsets [sections]int
+}
+
+func checksum(id int, sector []byte) uint16 {
+	end := 0xf80
+	switch id {
+	case 0:
+		end = 0xf2c
+	case 4:
+		end = 0xf08
+	case 13:
+		end = 0x7d0
+	}
+	var sum uint32
+	for i := 0; i < end; i += 4 {
+		sum += le.Uint32(sector[i:])
+	}
+	return uint16(sum) + uint16(sum>>16)
+}
+
+func current(save []byte) (slot, error) {
+	var active slot
+	if len(save) != SaveSize {
+		return active, ErrSize
+	}
+	found := false
+	for n := range 2 {
+		base := n * slotSize
+		data := save[base : base+slotSize]
+		if bytes.Count(data, []byte{0xff}) == slotSize {
+			continue
+		}
+		s := slot{counter: le.Uint32(data[0xffc:])}
+		if int(s.counter%2) != n {
+			return slot{}, ErrDamaged
+		}
+		first := int(le.Uint16(data[0xff4:]))
+		for i := range sections {
+			sector := data[i*sectorSize:][:sectorSize]
+			id := int(le.Uint16(sector[0xff4:]))
+			if id != (first+i)%sections || le.Uint32(sector[0xff8:]) != 0x08012025 ||
+				le.Uint32(sector[0xffc:]) != s.counter || le.Uint16(sector[0xff6:]) != checksum(id, sector) {
+				return slot{}, ErrDamaged
+			}
+			s.offsets[id] = base + i*sectorSize
+		}
+		// Only slot zero can hold counter zero. It wins after wrap.
+		if !found || s.counter > active.counter && !(active.counter == 0 && s.counter == 0xffffffff) {
+			active = s
+		}
+		found = true
+	}
+	if !found {
+		return slot{}, ErrEmpty
+	}
+	return active, nil
+}
+
+func (s slot) section(save []byte, id int) []byte {
+	start := s.offsets[id]
+	return save[start : start+sectorSize]
+}
+
+func flag(section2 []byte, id int) bool {
+	return section2[0x1270-0xf80+id/8]&(1<<(id%8)) != 0
+}
+
+func contains(items []byte, id uint16) bool {
+	for i := 0; i < len(items); i += 4 {
+		if le.Uint16(items[i:]) == id {
+			return true
+		}
+	}
+	return false
+}

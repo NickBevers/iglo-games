@@ -149,7 +149,7 @@ func heal(profile string) error {
 			return e
 		}
 		for _, game := range games {
-			if tree == "event-saves" && game != "nds" {
+			if tree == "event-saves" && game != "nds" && game != "mGBA" {
 				continue
 			}
 			info, e := d.Lstat(game)

@@ -31,7 +31,15 @@ func (s *Service) eventRoutes(client LaunchBroker) {
 			}
 			out, err := c.Event(r.Context(), s.device(r), q)
 			if err != nil {
-				launchError(w, checkpointCode(err))
+				code := checkpointCode(err)
+				if (verb == "preview" || verb == "apply") && events.IsTicket(q.ID) && code == "save_unsupported" {
+					reply(w, 422, map[string]string{
+						"error":   "emerald_save_unsupported",
+						"message": "Check your Emerald save. Collect any waiting gift, then save normally in the game.",
+					})
+					return
+				}
+				launchError(w, code)
 				return
 			}
 			if verb == "restore" {
