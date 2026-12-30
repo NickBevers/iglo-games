@@ -30,4 +30,10 @@ Check dynamic library compatibility in a fresh container made from the deployed 
 
 ## Verification
 
-Run the runner tests with `go test -race ./internal/runner`. The runner tests cover the private command pipe, session settings and fallback to the stock binary. Confirm cancellation still allows a real emulator to flush its battery saves. After building the patched emulator, test with a disposable stream and save directory. Compare an enabled and disabled minute, reopen the game, and explicitly restore the checkpoint. Measure frame pacing during a checkpoint on the real host image before turning the option on for a player profile.
+Run the runner tests with `go test -race ./internal/runner`. The runner tests cover the private command pipe, session settings and fallback to the stock binary. Confirm cancellation still allows a real emulator to flush its battery saves. After each build, also run the test below on Linux with the new binary and the deployed mGBA core. The other tests use a stand-in for RetroArch and can't show that the real one survives a command.
+
+```sh
+IGLO_REAL_RETROARCH=/tmp/build/retroarch IGLO_REAL_MGBA=/test/cores/mgba_libretro.so go test -count=1 -run TestRealRetroArch ./internal/runner
+```
+
+Then test with a disposable stream and save directory. Compare an enabled and disabled minute, reopen the game, and explicitly restore the checkpoint. Measure frame pacing during a checkpoint on the real host image before turning the option on for a player profile.

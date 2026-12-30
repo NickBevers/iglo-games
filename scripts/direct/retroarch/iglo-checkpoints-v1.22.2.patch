@@ -37,6 +37,16 @@ index 791d510..06e83b9 100644
  bool command_load_state_slot(command_t *cmd, const char *arg)
  {
     char state_path[PATH_MAX_LENGTH] = "";
+@@ -1051,7 +1079,8 @@ bool command_get_status(command_t *cmd, const char* arg)
+       else
+          _len += strlcpy(reply + _len, "PLAYING", sizeof(reply) - _len);
+       _len    += strlcpy(reply + _len, " ", sizeof(reply) - _len);
+-      if (core_info)
++      /* A core without an info file has no system_id. */
++      if (core_info && core_info->system_id)
+          _len += strlcpy(reply + _len, core_info->system_id,
+                sizeof(reply) - _len);
+       else
 diff --git a/command.h b/command.h
 index 6fd2565..0fe16ad 100644
 --- a/command.h
