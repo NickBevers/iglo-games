@@ -89,6 +89,14 @@ func TestImport(t *testing.T) {
 		}
 		return v.(Preview)
 	}
+	apply := registry[0].Apply
+	registry[0].Apply = func(save, asset []byte) ([]byte, error) {
+		put(t, main, bytes.Repeat([]byte{2}, len(data)))
+		return apply(save, asset)
+	}
+	rejects("", savefile.ErrChanged)
+	registry[0].Apply = apply
+	put(t, main, data)
 	p := preview()
 	if !Digest.MatchString(p.Digest) || !strings.Contains(p.Changes[0], "main save") || !strings.Contains(p.Collect, "checkpoint") {
 		t.Fatal(p)

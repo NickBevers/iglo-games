@@ -97,11 +97,6 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	if c.Save != "" && (c.Save != "event" || emu == dolphin || strings.ContainsAny(c.Profile, "\\\"")) {
 		return ErrHost
 	}
-	if c.Save == "event" {
-		if err := c.checkEventTree(); err != nil {
-			return err
-		}
-	}
 	if c.Checkpoint != "" && (!c.AutoSave || emu == dolphin) {
 		return ErrNoSession
 	}
@@ -188,7 +183,10 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 			settings += "savefile_directory = \"" + dir + "\"\nsavestate_directory = \"" + dir + "\"\n"
 		}
 		if c.Save == "event" {
-			settings += "config_save_on_exit = \"false\"\n"
+			settings += eventConfig(emu)
+			if err := c.checkEventTree(rom, emu); err != nil {
+				return err
+			}
 		}
 		if settings != "" {
 			override, err := os.CreateTemp(c.Profile, ".iglo-retroarch-*.cfg")

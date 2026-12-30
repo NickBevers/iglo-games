@@ -95,6 +95,9 @@ func fakeRetroArch(mode string) {
 		case "LOAD_STATE_SLOT 1000":
 			fmt.Print("LOAD_STATE_")
 			time.Sleep(time.Millisecond)
+			if mode == "event" {
+				tree = "event-saves/mGBA"
+			}
 			battery := tree + "/" + testStem + ".srm"
 			must(os.WriteFile(battery, nil, 0600))
 			fmt.Print("SLOT 1000")
@@ -166,6 +169,10 @@ func testSessionLoad(t *testing.T, mode string) {
 	check(t, os.WriteFile(slot, []byte("original"), 0600))
 	check(t, os.WriteFile(slot+"999", []byte("player"), 0600))
 	srm := c.Profile + "/" + c.saveTree() + "/" + testStem + ".srm"
+	if mode == "event" {
+		srm = c.Profile + "/event-saves/mGBA/" + testStem + ".srm"
+		check(t, os.MkdirAll(filepath.Dir(srm), 0700))
+	}
 	check(t, os.WriteFile(srm, []byte("battery"), 0600))
 	s, stop := startSession(t, c)
 	ctx := t.Context()
@@ -173,6 +180,15 @@ func testSessionLoad(t *testing.T, mode string) {
 	check(t, err)
 	if e.Kind != checkpoint.Manual || e.Name != "First" || e.Core != s.core {
 		t.Fatal(e)
+	}
+	if mode == "event" {
+		source, err := os.Stat(slot + suffix)
+		check(t, err)
+		saved, err := os.Stat(c.Profile + "/checkpoints/" + s.game + "/" + e.ID + ".state")
+		check(t, err)
+		if os.SameFile(source, saved) {
+			t.Fatal("linked checkpoint")
+		}
 	}
 	for range 6 {
 		check(t, s.Load(ctx, e.ID))

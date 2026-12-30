@@ -245,11 +245,35 @@ func TestEventSavePaths(t *testing.T) {
 	dir := c.Profile + "/event-saves"
 	check(t, os.MkdirAll(dir+"/nds", 0700))
 	check(t, os.WriteFile(dir+"/nds/test.srm", []byte("copy"), 0600))
-	for _, rom := range []Game{"roms/nds/test.nds", "roms/gba/test.gba"} {
+	for rom, folder := range map[Game]string{
+		"roms/nds/test.nds":    "nds",
+		"roms/gba/advance.gba": "mGBA",
+		"roms/gb/gray.gb":      "gb/Gambatte",
+		"roms/gbc/color.gbc":   "gbc/Gambatte",
+		"roms/n64/kart.z64":    "Mupen64Plus-Next",
+	} {
 		addGame(t, c, rom)
+		name := filepath.Base(string(rom))
+		path := filepath.Join(dir, folder, strings.TrimSuffix(name, filepath.Ext(name))+".srm")
+		if folder != "nds" {
+			check(t, os.MkdirAll(filepath.Dir(path), 0700))
+			if c.RunGame(t.Context(), rom) == nil {
+				t.Error("accepted missing save", rom)
+			}
+			check(t, os.WriteFile(path, []byte("copy"), 0600))
+		}
 		check(t, c.RunGame(t.Context(), rom))
 		data, err := os.ReadFile(c.Profile + "/override")
 		check(t, err)
+		for key, value := range map[string]bool{
+			"auto_overrides_enable": false, "savefiles_in_content_dir": false, "savestates_in_content_dir": false, "config_save_on_exit": false,
+			"sort_savefiles_enable": folder != "nds", "sort_savestates_enable": folder != "nds",
+			"sort_savefiles_by_content_enable": rom.emulator() == gambatte, "sort_savestates_by_content_enable": rom.emulator() == gambatte,
+		} {
+			if !strings.Contains(string(data), key+" = "+strconv.Quote(strconv.FormatBool(value))+"\n") {
+				t.Errorf("%s missing %s", rom, key)
+			}
+		}
 		target := dir
 		if rom.emulator() == melonDS {
 			target += "/nds"
@@ -260,6 +284,11 @@ func TestEventSavePaths(t *testing.T) {
 			}
 		}
 	}
+	check(t, os.Rename(dir+"/nds/test.srm", dir+"/test.srm"))
+	if c.RunGame(t.Context(), "roms/nds/test.nds") == nil {
+		t.Fatal("wrong directory")
+	}
+	check(t, os.Rename(dir+"/test.srm", dir+"/nds/test.srm"))
 	session, err := c.newSession("roms/nds/test.nds", c.Core)
 	check(t, err)
 	defer session.close()

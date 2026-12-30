@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"regexp"
 	"sort"
@@ -52,66 +51,98 @@ func (s Store) Backups() ([]Backup, error) {
 		return nil, err
 	}
 	defer d.Close()
-	f, err := d.Open(".")
+	files, err := names(d)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	names, err := f.Readdirnames(2*Limit + 1)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if len(names) > 2*Limit {
-		return nil, ErrLimit
-	}
-	for _, name := range names {
+	for _, name := range files {
 		id, ok := strings.CutSuffix(name, ".json")
 		if !ok {
 			continue
 		}
-		m, err := meta(d, id)
-		if err != nil {
-			return nil, err
+		m, e := meta(d, id)
+		if e != nil {
+			continue
+		}
+		saved, e := read(d, id+".srm", s.Size)
+		if e != nil || saved.Digest() != m.SHA {
+			continue
 		}
 		out = append(out, m.Backup)
-	}
-	if len(out) > Limit {
-		return nil, ErrLimit
+		if len(out) == Limit {
+			break
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
 	return out, nil
 }
 
+// Count battery files even when their metadata is missing or damaged.
+func capacity(d *os.Root) error {
+	files, err := names(d)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, ".srm") {
+			n++
+			if n >= Limit {
+				return ErrLimit
+			}
+		}
+	}
+	return nil
+}
+
+func (s Store) stage(d *os.Root, kind, name string, data []byte, owner os.FileInfo) error {
+	tmp := ".iglo-" + kind + "-" + rand.Text()
+	if _, err := s.write(d, tmp, data, owner); err != nil {
+		return err
+	}
+	if err := s.step(kind + " rename"); err != nil {
+		return err
+	}
+	return d.Rename(tmp, name)
+}
+
+func (s Store) commitBackup(d *os.Root) error {
+	if err := s.step("backup sync"); err != nil {
+		return err
+	}
+	sync := syncDir
+	if s.syncBackup != nil {
+		sync = s.syncBackup
+	}
+	if err := sync(d); err != nil {
+		return err
+	}
+	return s.step("backup synced")
+}
+
 // Replace requires the admission guard. Keep every completed backup.
 func (s Store) Replace(old Snapshot, data []byte, event, reason string) (string, error) {
-	list, err := s.Backups()
-	if err != nil {
-		return "", err
-	}
-	if len(list) >= Limit {
-		return "", ErrLimit
-	}
 	d, err := s.dir("save-backups", s.Game, old.info)
 	if err != nil {
 		return "", err
 	}
 	defer d.Close()
+	if err = capacity(d); err != nil {
+		return "", err
+	}
 	id := rand.Text()
 	m := metadata{Backup{id, time.Now().UTC(), reason}, old.Digest(), event}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return "", err
 	}
-	if _, err = s.write(d, id+".srm", old.Data, old.info); err != nil {
+	if err = s.stage(d, "backup", id+".srm", old.Data, old.info); err != nil {
 		return "", err
 	}
-	if _, err = s.write(d, id+".json", raw, old.info); err != nil {
+	if err = s.stage(d, "metadata", id+".json", raw, old.info); err != nil {
 		return "", err
 	}
-	if err = s.step("backup sync"); err != nil {
-		return "", err
-	}
-	if err = syncDir(d); err != nil {
+	if err = s.commitBackup(d); err != nil {
 		return "", err
 	}
 	saved, e := read(d, id+".srm", s.Size)
@@ -145,6 +176,29 @@ func (s Store) Restore(id string) error {
 	old, err := s.Read(true)
 	if errors.Is(err, ErrMissing) {
 		return s.swap(Snapshot{info: selected.info}, selected.Data, true)
+	}
+	if errors.Is(err, ErrUnsupported) {
+		// Keep a separate copy before the atomic replacement. A crash
+		// must never leave a gap at the event path.
+		old, err = s.snapshot(true, false)
+		if err != nil {
+			return err
+		}
+		if err = capacity(d); err != nil {
+			return err
+		}
+		name := "damaged-" + rand.Text() + ".srm"
+		if err = s.stage(d, "backup", name, old.Data, old.info); err != nil {
+			return err
+		}
+		if err = s.commitBackup(d); err != nil {
+			return err
+		}
+		saved, e := read(d, name, len(old.Data))
+		if e != nil || saved.Digest() != old.Digest() || !s.current(d, "save-backups", s.Game) {
+			return ErrBackup
+		}
+		return s.swap(old, selected.Data, true)
 	}
 	if err != nil {
 		return err

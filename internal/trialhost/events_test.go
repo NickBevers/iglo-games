@@ -47,6 +47,15 @@ func TestEventAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	must(os.MkdirAll(s.profile+"/event-saves/nds", 0700))
+	must(os.WriteFile(s.profile+"/event-saves/nds/Test.srm", nil, 0600))
+	broken, err := s.Event("tv", q)
+	must(err)
+	if !broken.(events.List).EventSave {
+		t.Error("damaged save hidden")
+	}
+	if _, err = s.Prepare(ctx, "tv", "r", "game", false, "event"); err != savefile.ErrUnsupported {
+		t.Fatal(err)
+	}
 	must(os.WriteFile(s.profile+"/event-saves/nds/Test.srm", make([]byte, pokemongift.SaveSize), 0600))
 	v, err := s.Event("tv", q)
 	must(err)
@@ -74,7 +83,37 @@ func TestEventAdmission(t *testing.T) {
 	if len(s.used) != 0 {
 		t.Fatal("provisioned invalid launch")
 	}
-	must(s.withAdmission(func() error {
+	q.Verb, q.ID = "preview", "azure-flute"
+	if _, err = s.Event("tv", q); err != events.ErrMissing {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".edit", ".admission"} {
+		if _, err = os.Lstat(s.profile + suffix); !os.IsNotExist(err) {
+			t.Fatal("preview touched disk", suffix, err)
+		}
+	}
+	must(savefile.Guard(s.profile, func() error {
+		for _, verb := range []string{"apply", "restore", "preview"} {
+			q.Verb = verb
+			if _, err := s.Event("tv", q); err != runner.ErrBusy {
+				t.Fatal(verb, err)
+			}
+		}
+		return nil
+	}))
+	must(s.withAdmission(savefile.Preview, func() error {
+		if _, err := os.Lstat(s.profile + ".admission"); !os.IsNotExist(err) {
+			t.Fatal("preview took a marker")
+		}
+		if _, err := s.Prepare(ctx, "tv", "r", "game", false); err != runner.ErrBusy {
+			t.Fatal(err)
+		}
+		return nil
+	}))
+	must(s.withAdmission(savefile.Guard, func() error {
+		if _, err := savefile.EditProfile(s.profile, "Test.srm", "digest", pokemongift.SaveSize, nil); err != savefile.ErrBusy {
+			t.Fatal(err)
+		}
 		if _, err := s.Prepare(ctx, "tv", "r", "game", false); err != runner.ErrBusy {
 			t.Fatal(err)
 		}

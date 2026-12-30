@@ -140,8 +140,7 @@ func (g Game) List() (List, error) {
 		if !a.Fits(root, g.rom) {
 			continue
 		}
-		_, err = g.Store.Read(true)
-		list.EventSave = err == nil
+		list.EventSave = g.Store.HasEvent()
 		if !a.valid() {
 			return list, ErrUnavailable
 		}
@@ -218,6 +217,9 @@ func (g Game) Import(id, expected string) (any, error) {
 			return nil, err
 		}
 		return Applied{a.Collect, backup}, nil
+	}
+	if !g.Store.Unchanged(old) || first && g.Store.HasEvent() {
+		return nil, savefile.ErrChanged
 	}
 	changes := []string{}
 	if first {

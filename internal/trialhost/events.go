@@ -12,14 +12,11 @@ import (
 
 func (s *Supervisor) eventSave(game runner.Game, id string) error {
 	g := events.Open(s.library, s.profile, id, string(game))
-	list, err := g.List()
-	if err != nil {
-		return err
-	}
-	if !list.EventSave {
+	if !g.Supported() {
 		return savefile.ErrMissing
 	}
-	return nil
+	_, err := g.Store.Read(true)
+	return err
 }
 
 func (s *Supervisor) Event(device string, q events.Request) (any, error) {
@@ -54,7 +51,11 @@ func (s *Supervisor) Event(device string, q events.Request) (any, error) {
 		return nil, trial.ErrRequest
 	}
 	var out any
-	err = s.withAdmission(func() error {
+	guard := savefile.Guard
+	if q.Verb == "preview" {
+		guard = savefile.Preview
+	}
+	err = s.withAdmission(guard, func() error {
 		if q.Verb == "restore" {
 			if !g.Supported() {
 				return savefile.ErrBackup
@@ -71,7 +72,7 @@ func (s *Supervisor) Event(device string, q events.Request) (any, error) {
 	return out, err
 }
 
-func (s *Supervisor) withAdmission(work func() error) error {
+func (s *Supervisor) withAdmission(guard func(string, func() error) error, work func() error) error {
 	s.mu.Lock()
 	if s.failed {
 		s.mu.Unlock()
@@ -84,7 +85,7 @@ func (s *Supervisor) withAdmission(work func() error) error {
 	s.editing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.editing = false; s.mu.Unlock() }()
-	err := savefile.Guard(s.profile, work)
+	err := guard(s.profile, work)
 	if errors.Is(err, savefile.ErrBusy) {
 		err = runner.ErrBusy
 	}

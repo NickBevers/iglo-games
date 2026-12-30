@@ -46,9 +46,30 @@ func (c Config) saveTree() string {
 	return "saves"
 }
 
+func eventConfig(emu emulator) string {
+	settings := `auto_overrides_enable = "false"
+savefiles_in_content_dir = "false"
+savestates_in_content_dir = "false"
+config_save_on_exit = "false"
+`
+	// dsConfig sets all four flags. gameBoyConfig enables content sorting.
+	if emu != melonDS {
+		settings += `sort_savefiles_enable = "true"
+sort_savestates_enable = "true"
+`
+		if emu != gambatte {
+			settings += `sort_savefiles_by_content_enable = "false"
+sort_savestates_by_content_enable = "false"
+`
+		}
+	}
+	return settings
+}
+
 // RetroArch opens battery files for writing. Reject aliases before launch.
-func (c Config) checkEventTree() error {
-	return filepath.WalkDir(filepath.Join(c.Profile, c.saveTree()), func(_ string, e fs.DirEntry, err error) error {
+func (c Config) checkEventTree(rom Game, emu emulator) error {
+	root := filepath.Join(c.Profile, c.saveTree())
+	if err := filepath.WalkDir(root, func(_ string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -60,5 +81,23 @@ func (c Config) checkEventTree() error {
 			return ErrHost
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	// RetroArch runloop.c appends the content folder before the core name.
+	dir := "nds"
+	switch emu {
+	case mgba:
+		dir = "mGBA"
+	case mupen:
+		dir = "Mupen64Plus-Next"
+	case gambatte:
+		dir = filepath.Join(filepath.Base(filepath.Dir(string(rom))), "Gambatte")
+	}
+	name := filepath.Base(string(rom))
+	info, err := os.Lstat(filepath.Join(root, dir, strings.TrimSuffix(name, filepath.Ext(name))+".srm"))
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return ErrMissing
+	}
+	return nil
 }

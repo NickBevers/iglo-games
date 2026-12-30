@@ -27,6 +27,8 @@ type Store struct {
 	Profile, Game, Name string
 	Size                int
 	fault               func(string) error
+	chown               func(*os.File, int, int) error
+	syncBackup          func(*os.Root) error
 }
 
 type Snapshot struct {
@@ -36,34 +38,6 @@ type Snapshot struct {
 }
 
 func (s Snapshot) Digest() string { return fmt.Sprintf("%x", sha256.Sum256(s.Data)) }
-
-func Guard(profile string, work func() error) (err error) {
-	if !filepath.IsAbs(profile) || profile != filepath.Clean(profile) || profile == "/" {
-		return ErrUnsupported
-	}
-	path := profile + ".admission"
-	if err = os.Mkdir(path, 0700); errors.Is(err, os.ErrExist) {
-		return ErrBusy
-	} else if err != nil {
-		return err
-	}
-	own, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		current, e := os.Lstat(path)
-		if e == nil && os.SameFile(own, current) {
-			e = os.Remove(path)
-		} else if e == nil {
-			e = ErrChanged
-		}
-		if e != nil {
-			err = e
-		}
-	}()
-	return work()
-}
 
 func syncDir(root *os.Root) error {
 	d, err := root.Open(".")
@@ -83,7 +57,7 @@ func owner(f *os.File, info, original os.FileInfo) error {
 }
 
 // Pin each component. Never follow a link back into another save tree.
-func child(parent *os.Root, name string, create os.FileInfo) (*os.Root, error) {
+func (s Store) child(parent *os.Root, name string, create os.FileInfo) (*os.Root, error) {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return nil, ErrUnsupported
 	}
@@ -114,15 +88,30 @@ func child(parent *os.Root, name string, create os.FileInfo) (*os.Root, error) {
 	if create != nil && info.Mode() != os.ModeDir|0700 {
 		return nil, ErrUnsupported
 	}
-	if made {
-		if int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
-			return nil, ErrChanged
-		}
-		if err = owner(f, info, create); err != nil {
-			return nil, err
-		}
-		if err = syncDir(parent); err != nil {
-			return nil, err
+	if create != nil {
+		target := create.Sys().(*syscall.Stat_t)
+		actual := info.Sys().(*syscall.Stat_t)
+		if made || actual.Uid != target.Uid || actual.Gid != target.Gid || s.chown != nil {
+			if int(actual.Uid) != os.Geteuid() {
+				return nil, ErrChanged
+			}
+			if err = s.step("directory owner"); err != nil {
+				return nil, err
+			}
+			if s.chown != nil {
+				err = s.chown(f, int(target.Uid), int(target.Gid))
+			} else {
+				err = owner(f, info, create)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if err = f.Sync(); err != nil {
+				return nil, err
+			}
+			if err = syncDir(parent); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return os.OpenRoot(fmt.Sprintf("/dev/fd/%d", f.Fd()))
@@ -134,17 +123,17 @@ func (s Store) dir(tree, sub string, create os.FileInfo) (*os.Root, error) {
 		return nil, err
 	}
 	defer parent.Close()
-	root, err := child(parent, filepath.Base(s.Profile), nil)
+	root, err := s.child(parent, filepath.Base(s.Profile), nil)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	p, err := child(root, tree, create)
+	p, err := s.child(root, tree, create)
 	if err != nil {
 		return nil, err
 	}
 	defer p.Close()
-	return child(p, sub, create)
+	return s.child(p, sub, create)
 }
 
 func (s Store) current(d *os.Root, tree, sub string) bool {
@@ -198,6 +187,10 @@ func readFile(d *os.Root, name string, size int, exact bool) (Snapshot, error) {
 }
 
 func (s Store) Read(event bool) (Snapshot, error) {
+	return s.snapshot(event, true)
+}
+
+func (s Store) snapshot(event, exact bool) (Snapshot, error) {
 	tree := "saves"
 	if event {
 		tree = "event-saves"
@@ -206,13 +199,28 @@ func (s Store) Read(event bool) (Snapshot, error) {
 	var snap Snapshot
 	if err == nil {
 		defer d.Close()
-		snap, err = read(d, s.Name, s.Size)
+		snap, err = readFile(d, s.Name, s.Size, exact)
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		err = ErrMissing
 	}
 	snap.event = event
 	return snap, err
+}
+
+func (s Store) Unchanged(old Snapshot) bool {
+	latest, err := s.snapshot(old.event, false)
+	return err == nil && os.SameFile(old.info, latest.info) && old.info.ModTime().Equal(latest.info.ModTime()) && bytes.Equal(latest.Data, old.Data)
+}
+
+func (s Store) HasEvent() bool {
+	d, err := s.dir("event-saves", "nds", nil)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	st, err := d.Lstat(s.Name)
+	return err == nil && st.Mode().IsRegular() && st.Sys().(*syscall.Stat_t).Nlink == 1
 }
 
 func (s Store) step(name string) error {
@@ -222,37 +230,39 @@ func (s Store) step(name string) error {
 	return nil
 }
 
-func (s Store) write(d *os.Root, name string, data []byte, original os.FileInfo) (os.FileInfo, error) {
+func (s Store) write(d *os.Root, name string, data []byte, original os.FileInfo) (info os.FileInfo, err error) {
 	f, err := d.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
 	}
-	info, err := f.Stat()
-	if err == nil {
-		err = s.step("write")
-	}
-	if err == nil {
-		_, err = f.Write(data)
-	}
-	if err == nil {
-		err = owner(f, info, original)
-	}
-	if err == nil {
-		err = f.Chmod(0600)
-	}
-	if err == nil {
-		if err = s.step("file sync"); err == nil {
-			err = f.Sync()
+	defer func() {
+		err = errors.Join(err, f.Close())
+		if err != nil {
+			d.Remove(name)
 		}
+	}()
+	if info, err = f.Stat(); err != nil {
+		return nil, err
 	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		d.Remove(name)
+	if err = s.step("write"); err != nil {
+		return nil, err
 	}
-	return info, err
+	if _, err = f.Write(data); err != nil {
+		return nil, err
+	}
+	if err = owner(f, info, original); err != nil {
+		return nil, err
+	}
+	if err = f.Chmod(0600); err != nil {
+		return nil, err
+	}
+	if err = s.step("file sync"); err != nil {
+		return nil, err
+	}
+	return info, f.Sync()
 }
 
-func (s Store) swap(original Snapshot, updated []byte, event bool) error {
+func (s Store) swap(original Snapshot, updated []byte, event bool) (err error) {
 	if len(updated) != s.Size {
 		return ErrUnsupported
 	}
@@ -272,18 +282,19 @@ func (s Store) swap(original Snapshot, updated []byte, event bool) error {
 	if err != nil {
 		return err
 	}
-	defer d.Remove(tmp)
+	defer func() {
+		if err != nil {
+			d.Remove(tmp)
+		}
+	}()
 	if err = s.step("check"); err != nil {
 		return err
 	}
 	if err = s.step("publish"); err != nil {
 		return err
 	}
-	if len(original.Data) > 0 {
-		latest, err := s.Read(original.event)
-		if err != nil || !os.SameFile(original.info, latest.info) || !bytes.Equal(latest.Data, original.Data) {
-			return ErrChanged
-		}
+	if original.Data != nil && !s.Unchanged(original) {
+		return ErrChanged
 	}
 	check, err := read(d, tmp, s.Size)
 	if err != nil || !os.SameFile(check.info, staged) || !bytes.Equal(check.Data, updated) {
@@ -301,7 +312,9 @@ func (s Store) swap(original Snapshot, updated []byte, event bool) error {
 		if err != nil {
 			return err
 		}
-		err = d.Remove(tmp)
+		if err = s.step("linked"); err == nil {
+			err = d.Remove(tmp)
+		}
 	} else {
 		info, e := d.Lstat(s.Name)
 		if e != nil || !os.SameFile(info, original.info) {
@@ -345,7 +358,11 @@ func EditProfile(profile, name, expected string, size int, patch func([]byte) ([
 	}
 	s := Store{Profile: profile, Name: name, Size: size}
 	var message string
-	err := Guard(profile, func() error {
+	guard := Guard
+	if expected == "" {
+		guard = Preview
+	}
+	err := guard(profile, func() error {
 		snap, err := s.Read(false)
 		if err != nil {
 			return err
@@ -355,6 +372,9 @@ func EditProfile(profile, name, expected string, size int, patch func([]byte) ([
 			return err
 		}
 		if expected == "" {
+			if !s.Unchanged(snap) {
+				return ErrChanged
+			}
 			message = "Validated Azure Flute import. To apply, rerun with -apply " + snap.Digest()
 			return nil
 		}
