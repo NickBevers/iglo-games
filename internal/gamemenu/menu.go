@@ -45,6 +45,7 @@ type menu struct {
 	entries                   []checkpoint.Entry
 	name, defaultName, notice string
 	quitting, play            bool
+	calledSession             bool
 }
 
 func Run(ctx context.Context, s Session, stop context.CancelFunc) {
@@ -110,15 +111,15 @@ func (m *menu) Disconnected(lost bool) error {
 }
 
 func (m *menu) Poll() error { return m.window.Poll(m.draw) }
-func (m *menu) Press(a gamepad.Action) bool {
+func (m *menu) Press(a gamepad.Action) (bool, bool) {
 	if m.act(a, time.Now()) {
-		return true
+		return true, m.calledSession
 	}
 	if err := m.window.Draw(m.draw); err != nil {
 		log.Printf("Game menu closed. %v", err)
-		return true
+		return true, m.calledSession
 	}
-	return false
+	return false, m.calledSession
 }
 
 func (m *menu) back() bool {
@@ -139,6 +140,7 @@ func (m *menu) back() bool {
 }
 
 func (m *menu) act(a gamepad.Action, now time.Time) bool {
+	m.calledSession = false
 	m.notice = ""
 	if a == gamepad.Back {
 		return m.back()
@@ -171,6 +173,7 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 			m.view, m.focus, m.defaultName = keyboard, submit, now.Local().Format("15:04")
 			m.name = ""
 		case 2:
+			m.calledSession = true
 			entries, err := m.session.List(m.ctx)
 			if err != nil {
 				m.notice = "Could not find your checkpoints."
@@ -194,11 +197,13 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 			m.quitting = true
 			return true
 		}
+		m.calledSession = true
 		if err := m.session.Load(m.ctx, m.entries[m.index].ID); err != nil {
 			m.focus = 0
 			m.notice = problem(err, "Could not load this checkpoint.")
 			return false
 		}
+		m.view, m.focus = home, 0
 		m.play = true
 		return true
 	}
@@ -276,6 +281,7 @@ func (m *menu) typeKey(a gamepad.Action) bool {
 			if name == "" {
 				name = m.defaultName
 			}
+			m.calledSession = true
 			if _, err := m.session.Save(m.ctx, name); err != nil {
 				m.notice = problem(err, "Could not save a checkpoint.")
 				break

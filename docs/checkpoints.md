@@ -36,4 +36,4 @@ Errors use `{"error":"code"}`.
 
 ## Deployment
 
-Stop all games. Deploy the supervisor and the seed's `iglo-games-gba` together in one step. The old and new versions use incompatible launch messages when `auto_save` is enabled.
+Stop all games. Replace the catalog (`iglo-games`), the supervisor and the seed's `iglo-games-gba` in one step. The supervisor needs exactly one paired TV. Old and new pause replies do not mix. An old supervisor loses the control stream after a pause with a new runner. The old and new versions use incompatible launch messages when `auto_save` is enabled.

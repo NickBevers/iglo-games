@@ -33,10 +33,11 @@ func (k keys) supported() bool   { return k.has(selectKey) && k.has(shoulder) }
 
 type sample struct {
 	keys
-	x, y    int
-	offsets [6]int64
-	held    bool
-	events  []keyEvent
+	x, y          int
+	offsets, band [6]int64
+	hat           [2]bool
+	held          bool
+	events        []keyEvent
 }
 
 func (s sample) action(vendor int) Action {
@@ -98,27 +99,28 @@ type device interface {
 type pad struct {
 	device
 	chord
-	vendor   int
-	since    time.Time
-	offsets  [6]int64
-	previous keys
+	vendor             int
+	since, steadySince time.Time
+	offsets            [6]int64
+	previous           keys
 }
 
 type Menu interface {
 	Open() error
 	Poll() error
 	Disconnected(bool) error
-	Press(Action) bool
+	Press(Action) (closing, calledSession bool)
 	Close()
 }
 
 type controller struct {
-	menu                      Menu
-	now                       func() time.Time
-	owner                     *pad
-	grabbed, closing, waiting bool
-	ignore, repeat            time.Time
-	last                      Action
+	menu                              Menu
+	now                               func() time.Time
+	owner                             *pad
+	grabbed, closing, waiting, loaded bool
+	blocked                           keys
+	ignore, repeat                    time.Time
+	last                              Action
 }
 
 func (c *controller) finish() {
@@ -189,38 +191,52 @@ func (c *controller) step(p *pad, s sample, now time.Time) {
 		p.since = time.Time{}
 		return
 	}
-	// Ignore a steady worn stick until it moves.
-	if p.offsets[0] != 0 && p.offsets[0] == s.offsets[0] && !s.held {
-		s.x = 0
-	} else {
-		p.offsets[0] = 0
-	}
-	if p.offsets[1] != 0 && p.offsets[1] == s.offsets[1] && !s.held {
-		s.y = 0
-	} else {
-		p.offsets[1] = 0
-	}
-	for _, e := range s.events {
-		if e.down {
-			p.previous[e.code/8] |= 1 << (e.code % 8)
+	for i, direction := range []*int{&s.x, &s.y} {
+		if p.offsets[i] != 0 && s.steady(i, p.offsets[i]) {
+			if !s.hat[i] {
+				*direction = 0
+			}
 		} else {
-			p.previous[e.code/8] &^= 1 << (e.code % 8)
+			p.offsets[i] = 0
 		}
-		c.input(sample{keys: p.previous, x: s.x, y: s.y}.action(p.vendor), now)
+	}
+	// Replay short taps, then reconcile with the sampled keys.
+	if now.Before(c.ignore) {
+		c.blocked, p.previous = s.keys, s.keys
+		return
+	}
+	for i := 0; i <= len(s.events); i++ {
+		if i == len(s.events) {
+			p.previous = s.keys
+		} else {
+			e := s.events[i]
+			if e.down {
+				p.previous[e.code/8] |= 1 << (e.code % 8)
+			} else {
+				p.previous[e.code/8] &^= 1 << (e.code % 8)
+			}
+		}
+		active := p.previous
+		for j := range c.blocked {
+			c.blocked[j] &= active[j]
+			active[j] &^= c.blocked[j]
+		}
+		c.input(sample{keys: active, x: s.x, y: s.y}.action(p.vendor), now)
 		if c.closing {
 			return
 		}
+		if now.Before(c.ignore) {
+			// Discard events that arrived during Press as well.
+			if current, err := p.read(); err == nil {
+				s = current
+			}
+			c.blocked, p.previous = s.keys, s.keys
+			return
+		}
 	}
-	p.previous = s.keys
-	c.input(s.action(p.vendor), now)
 }
 
 func (c *controller) input(a Action, now time.Time) {
-	if now.Before(c.ignore) {
-		c.last = a
-		c.repeat = c.ignore.Add(350 * time.Millisecond)
-		return
-	}
 	if a != c.last {
 		c.last = a
 		c.repeat = now.Add(350 * time.Millisecond)
@@ -230,7 +246,13 @@ func (c *controller) input(a Action, now time.Time) {
 		c.repeat = now.Add(100 * time.Millisecond)
 	}
 	if a != None {
-		c.closing = c.menu.Press(a)
+		start := c.now()
+		closing, called := c.menu.Press(a)
+		c.closing, c.loaded = closing, closing && called
+		if end := c.now(); called || end.Sub(start) > 100*time.Millisecond {
+			c.ignore = end.Add(500 * time.Millisecond)
+			c.last = None
+		}
 	}
 }
 
@@ -238,10 +260,11 @@ func (c *controller) remove(p *pad) {
 	p.close()
 	if c.owner == p {
 		c.grabbed = false
-		if c.closing {
+		if c.closing && !c.loaded {
 			c.finish()
 			return
 		}
+		c.closing, c.loaded, c.blocked = false, false, keys{}
 		c.owner, c.waiting = nil, true
 		if c.menu.Disconnected(true) != nil {
 			c.finish()

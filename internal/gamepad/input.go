@@ -6,35 +6,45 @@ import "time"
 type absInfo struct{ value, min, max, fuzz, flat, resolution int32 }
 
 func (s *sample) axis(code int, a absInfo) {
-	span := int64(a.max) - int64(a.min)
-	offset := int64(a.value) - int64(a.min)
-	if code != 2 && code != 5 {
+	// Double the units to keep the exact midpoint of odd ranges.
+	span := 2 * (int64(a.max) - int64(a.min))
+	offset := 2 * (int64(a.value) - int64(a.min))
+	trigger := code == 2 || code == 5
+	if !trigger {
 		offset -= span / 2
 	}
-	if max(offset, -offset) <= max(span/8, int64(a.flat)) {
+	distance := max(offset, -offset)
+	held := distance*4 >= span
+	if trigger {
+		held = distance*2 >= span
+	}
+	if !held && distance <= max(span/8, 2*int64(a.flat)) {
 		return
 	}
-	if code == 2 || code == 5 || code >= 16 {
+	if code >= 16 {
 		s.held = true
+		s.hat[code%2] = true
 	} else {
-		s.offsets[code] = offset
+		s.held = s.held || held
+		s.offsets[code], s.band[code] = offset, span/16
 	}
-	if code != 0 && code != 1 && code != 16 && code != 17 {
+	if !held || (code != 0 && code != 1 && code != 16 && code != 17) {
 		return
 	}
-	v := 0
-	if offset*4 <= -span {
+	v := 1
+	if offset < 0 {
 		v = -1
-	} else if offset*4 >= span {
-		v = 1
-	} else {
-		return
 	}
 	if code%2 == 0 {
 		s.x = v
 	} else {
 		s.y = v
 	}
+}
+
+func (s sample) steady(i int, start int64) bool {
+	d := s.offsets[i] - start
+	return max(d, -d) <= s.band[i]
 }
 
 func (p *pad) rest(s sample, now time.Time) bool {
@@ -50,10 +60,17 @@ func (p *pad) rest(s sample, now time.Time) bool {
 		p.since = time.Time{}
 		return s.x == 0 && s.y == 0
 	}
-	if p.since.IsZero() || p.offsets != s.offsets {
-		p.since, p.offsets = now, s.offsets
+	if p.since.IsZero() {
+		p.since, p.steadySince, p.offsets = now, now, s.offsets
 	}
-	return now.Sub(p.since) >= 2*time.Second
+	for i, start := range p.offsets {
+		if !s.steady(i, start) {
+			p.steadySince, p.offsets = now, s.offsets
+			break
+		}
+	}
+	// Bound the wait for slow drift below half deflection.
+	return now.Sub(p.steadySince) >= 2*time.Second || now.Sub(p.since) >= 4*time.Second
 }
 
 type keyEvent struct {

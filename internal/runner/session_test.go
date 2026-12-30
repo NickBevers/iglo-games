@@ -88,9 +88,15 @@ func fakeRetroArch(mode string) {
 				must(os.WriteFile(path+".pending", []byte(fmt.Sprint(saves)), 0600))
 				must(os.Rename(path+".pending", path))
 			}
-			publish(slot + suffix)
 			if mode == "two" {
-				publish("saves/" + filepath.Base(slot) + suffix)
+				// Make both candidates visible in the same directory rename.
+				must(os.MkdirAll("pending/core", 0700))
+				name := filepath.Base(slot) + suffix
+				publish("pending/" + name)
+				publish("pending/core/" + name)
+				must(os.Rename("pending", "saves/pair"))
+			} else {
+				publish(slot + suffix)
 			}
 		case "LOAD_STATE_SLOT 1000":
 			fmt.Print("LOAD_STATE_")

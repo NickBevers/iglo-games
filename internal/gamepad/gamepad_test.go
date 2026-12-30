@@ -54,9 +54,9 @@ type fake struct {
 func (f *fake) Open() error { f.calls = append(f.calls, "pause", "show"); return nil }
 func (f *fake) Poll() error { return nil }
 func (f *fake) Close()      { f.calls = append(f.calls, "hide", "resume") }
-func (f *fake) Press(a Action) bool {
+func (f *fake) Press(a Action) (bool, bool) {
 	f.actions = append(f.actions, a)
-	return a == Choose || a == Back
+	return a == Choose || a == Back, false
 }
 func (f *fake) read() (sample, error) { return sample{}, nil }
 func (f *fake) close()                { f.calls = append(f.calls, "removed") }
@@ -113,7 +113,7 @@ func TestLostPadAndGrabFailure(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		f := &fake{fail: fail}
 		p := &pad{device: f}
-		c := controller{menu: f, owner: p}
+		c := controller{menu: f, now: time.Now, owner: p}
 		c.step(p, sample{}, at(0))
 		if fail {
 			f.expect(t, "grab", "hide", "resume")
@@ -200,7 +200,7 @@ func TestDrift(t *testing.T) {
 		t.Fatal("button reset")
 	}
 	s.axis(3, absInfo{max: 800, value: 552})
-	if p.rest(s, at(4020)) || p.rest(s, at(6019)) || !p.rest(s, at(6020)) {
+	if p.rest(s, at(4019)) || !p.rest(s, at(4020)) {
 		t.Fatal("drift")
 	}
 }
@@ -210,7 +210,7 @@ func TestQueuedTaps(t *testing.T) {
 		f := &fake{}
 		p := &pad{device: f, vendor: vendor}
 		var q queue
-		c := controller{menu: f, owner: p, grabbed: true}
+		c := controller{menu: f, now: time.Now, owner: p, grabbed: true}
 		var s sample
 		for range 2 {
 			q.event(&s, 1, 0x221, 1)
@@ -248,5 +248,129 @@ func TestTriggerAndHatStayHeld(t *testing.T) {
 func TestSwitchChoose(t *testing.T) {
 	if buttons(east).action(0x057e) != Choose || buttons(south).action(0x057e) != Back {
 		t.Fatal("Switch layout")
+	}
+}
+
+func axisSample(code int, value int32) sample {
+	var s sample
+	s.axis(code, absInfo{max: 800, value: value})
+	return s
+}
+
+func TestHalfDeflection(t *testing.T) {
+	for _, code := range []int{0, 1, 2, 3, 4, 5} {
+		var p pad
+		limit := int32(600)
+		if code == 2 || code == 5 {
+			limit = 400
+		}
+		s := axisSample(code, limit)
+		if p.rest(s, at(0)) || p.rest(s, at(5000)) {
+			t.Errorf("held %d", code)
+		}
+		s = axisSample(code, limit-1)
+		if p.rest(s, at(5010)) || !p.rest(s, at(7010)) {
+			t.Errorf("worn %d", code)
+		}
+	}
+}
+
+func TestSlowDrift(t *testing.T) {
+	var p pad
+	for i := 0; i <= 40; i++ {
+		// Sweep between 510 and 594 without staying in one band.
+		v := int32(510 + 6*min(i%28, 28-i%28))
+		if p.rest(axisSample(1, v), at(i*100)) {
+			if i < 40 {
+				t.Fatal("moved outside starting band", i)
+			}
+			return
+		}
+	}
+	t.Fatal("never settled")
+}
+
+func TestWornFocus(t *testing.T) {
+	d := &changing{fake: &fake{}, next: axisSample(1, 570)}
+	p := &pad{device: d}
+	c := controller{owner: p, menu: d, now: time.Now}
+	c.step(p, axisSample(1, 560), at(0))
+	c.step(p, d.next, at(2000))
+	d.expect(t, "grab")
+	c.step(p, axisSample(1, 610), at(2010))
+	if len(d.actions) != 0 {
+		t.Fatal(d.actions)
+	}
+	c.step(p, axisSample(1, 611), at(2020))
+	if !reflect.DeepEqual(d.actions, []Action{Down}) {
+		t.Fatal(d.actions)
+	}
+}
+
+type operation struct {
+	*fake
+	session, closeMenu bool
+	ms                 int
+}
+
+func (o *operation) Press(a Action) (bool, bool) {
+	o.actions = append(o.actions, a)
+	if !o.session {
+		o.ms += 101
+	}
+	return o.closeMenu, o.session
+}
+
+func TestBusyPress(t *testing.T) {
+	for _, session := range []bool{false, true} {
+		o := &operation{fake: &fake{}, session: session}
+		p := &pad{device: o}
+		c := controller{owner: p, grabbed: true, menu: o, now: func() time.Time { return at(o.ms) }}
+		s := buttons(south)
+		s.events = []keyEvent{{south, true}, {south, false}, {south, true}}
+		c.step(p, s, at(0))
+		c.step(p, s, at(o.ms+499))
+		c.step(p, buttons(south), at(o.ms+600))
+		if len(o.actions) != 1 {
+			t.Errorf("replayed %v", o.actions)
+		}
+		c.step(p, sample{}, at(o.ms+610))
+		c.step(p, buttons(south), at(o.ms+620))
+		if len(o.actions) != 2 {
+			t.Errorf("new tap %v", o.actions)
+		}
+	}
+}
+
+func TestBusyBaseline(t *testing.T) {
+	o := &operation{fake: &fake{}, session: true}
+	d := &changing{fake: o.fake, next: buttons(0x221)}
+	p := &pad{device: d}
+	c := controller{owner: p, grabbed: true, menu: o, now: func() time.Time { return at(0) }}
+	c.step(p, buttons(south), at(0))
+	c.step(p, d.next, at(600))
+	c.step(p, d.next, at(1100))
+	if !reflect.DeepEqual(o.actions, []Action{Choose}) {
+		t.Fatal(o.actions)
+	}
+}
+
+func TestLostDuringClose(t *testing.T) {
+	for _, load := range []bool{false, true} {
+		o := &operation{fake: &fake{}, session: load, closeMenu: true}
+		p := &pad{device: o}
+		c := controller{owner: p, grabbed: true, menu: o, now: time.Now}
+		c.step(p, buttons(south), at(0))
+		c.remove(p)
+		if load {
+			o.expect(t, "removed", "lost")
+			c.step(&pad{device: o}, sample{}, at(600))
+			o.expect(t, "removed", "lost", "grab", "connected")
+			if c.closing {
+				t.Fatal("still closing")
+			}
+		} else {
+			o.expect(t, "removed", "hide", "resume")
+		}
 	}
 }

@@ -67,7 +67,7 @@ func TestSave(t *testing.T) {
 		t.Fatal("resume")
 	}
 	m.press(gamepad.Down, gamepad.Choose, gamepad.Choose)
-	if f.name != "18:24" || m.view != home || m.focus != 0 {
+	if !m.calledSession || f.name != "18:24" || m.view != home || m.focus != 0 {
 		t.Fatal(f.name)
 	}
 	m.press(gamepad.Down, gamepad.Choose, gamepad.Up, gamepad.Left)
@@ -78,7 +78,7 @@ func TestSave(t *testing.T) {
 	for range 41 {
 		m.press(gamepad.Choose)
 	}
-	if m.name != strings.Repeat("A", 40) || m.notice == "" {
+	if m.calledSession || m.name != strings.Repeat("A", 40) || m.notice == "" {
 		t.Fatal(m.name)
 	}
 	m.focus = submit
@@ -100,6 +100,9 @@ func TestList(t *testing.T) {
 		f := &fake{entries: history(n), paused: true}
 		m := menu{ctx: t.Context(), session: f}
 		m.press(gamepad.Down, gamepad.Down, gamepad.Choose)
+		if !m.calledSession {
+			t.Fatal("list accepted queued input")
+		}
 		for range 90 {
 			m.press(gamepad.Down)
 		}
@@ -122,7 +125,7 @@ func TestList(t *testing.T) {
 			t.Fatal("failed load")
 		}
 		f.err = nil
-		if !m.press(gamepad.Down, gamepad.Choose) || f.id != fmt.Sprint(n-1) || !f.paused {
+		if !m.press(gamepad.Down, gamepad.Choose) || f.id != fmt.Sprint(n-1) || !f.paused || !m.calledSession || m.view != home {
 			t.Fatal("load")
 		}
 		m.resume()
