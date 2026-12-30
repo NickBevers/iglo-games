@@ -59,13 +59,13 @@ type Session struct {
 	output replies
 	timing sessionTiming
 
-	store                  *checkpoint.Store
-	root                   *os.Root
-	game, core, stem, slot string
-	lastUndo               time.Time
-	loaded, firstBattery   bool
-	stateSize              int64
-	logged                 map[string]bool
+	store                        *checkpoint.Store
+	root                         *os.Root
+	game, core, stem, slot, tree string
+	lastUndo                     time.Time
+	loaded, firstBattery         bool
+	stateSize                    int64
+	logged                       map[string]bool
 }
 
 func (c Config) newSession(rom Game, core string) (*Session, error) {
@@ -73,7 +73,7 @@ func (c Config) newSession(rom Game, core string) (*Session, error) {
 	if err != nil {
 		return nil, ErrCore
 	}
-	game, err := checkpoint.GameID(string(rom))
+	game, err := checkpoint.SaveID(string(rom), c.Save)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (c Config) newSession(rom Game, core string) (*Session, error) {
 		return nil, err
 	}
 	name := filepath.Base(string(rom))
-	s := &Session{store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
+	s := &Session{tree: c.saveTree(), store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
 		jobs: make(chan func()), logged: make(map[string]bool), timing: c.timing}
 	if s.timing.interval == 0 {
 		s.timing = sessionTiming{time.Minute, 5 * time.Second, 20 * time.Second, time.Second}

@@ -234,3 +234,47 @@ func TestFailedGameBoyLaunch(t *testing.T) {
 		t.Fatal("retained temporary override")
 	}
 }
+
+func TestEventSavePaths(t *testing.T) {
+	c := libraryFixture(t)
+	c.Save = "event"
+	main := c.Profile + "/saves/test.srm"
+	check(t, os.WriteFile(main, []byte("saved"), 0600))
+	before, err := os.Stat(main)
+	check(t, err)
+	dir := c.Profile + "/event-saves"
+	check(t, os.MkdirAll(dir+"/nds", 0700))
+	check(t, os.WriteFile(dir+"/nds/test.srm", []byte("copy"), 0600))
+	for _, rom := range []Game{"roms/nds/test.nds", "roms/gba/test.gba"} {
+		addGame(t, c, rom)
+		check(t, c.RunGame(t.Context(), rom))
+		data, err := os.ReadFile(c.Profile + "/override")
+		check(t, err)
+		target := dir
+		if rom.emulator() == melonDS {
+			target += "/nds"
+		}
+		for _, key := range []string{"savefile_directory", "savestate_directory"} {
+			if !strings.Contains(string(data), key+" = "+strconv.Quote(target)) {
+				t.Fatal(string(data))
+			}
+		}
+	}
+	session, err := c.newSession("roms/nds/test.nds", c.Core)
+	check(t, err)
+	defer session.close()
+	files, err := session.candidates(t.Context(), "test.srm")
+	check(t, err)
+	if len(files) != 1 || files["event-saves/nds/test.srm"] == nil {
+		t.Fatal(files)
+	}
+	after, err := os.Stat(main)
+	check(t, err)
+	if !os.SameFile(before, after) || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatal("main save touched")
+	}
+	check(t, os.Symlink(main, dir+"/nds/test.state"))
+	if c.RunGame(t.Context(), "roms/nds/test.nds") == nil {
+		t.Fatal("accepted alias")
+	}
+}

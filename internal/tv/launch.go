@@ -16,6 +16,7 @@ type launch struct {
 type request struct {
 	Game       string `json:"game_id"`
 	ID         string `json:"request_id"`
+	Save       string `json:"save,omitempty"`
 	Checkpoint string `json:"checkpoint_id,omitempty"`
 	AutoSave   bool   `json:"auto_save,omitempty"`
 }

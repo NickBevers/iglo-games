@@ -42,7 +42,8 @@ func (c *Client) call(ctx context.Context, request string) string {
 	if strings.HasPrefix(request, "checkpoints ") {
 		return packet(sock, maxListReply)
 	}
-	return packet(sock, maxReply)
+	verb, _, _ := strings.Cut(request, " ")
+	return packet(sock, eventLimit(verb))
 }
 
 func (c *Client) Prepare(ctx context.Context, device, requestID, gameID string, autoSave bool, checkpointID ...string) (string, error) {
@@ -53,15 +54,19 @@ func (c *Client) Prepare(ctx context.Context, device, requestID, gameID string, 
 	if autoSave {
 		request += " autosave"
 	}
-	if len(checkpointID) > 0 {
-		if len(checkpointID) != 1 || !autoSave || !trial.ValidCheckpoint(checkpointID[0]) {
-			return "", trial.ErrRequest
-		}
-		request += " " + checkpointID[0]
+	_, save, err := trial.LaunchOptions(autoSave, checkpointID)
+	if err != nil {
+		return "", err
+	}
+	for _, arg := range checkpointID {
+		request += " " + arg
 	}
 	reply := c.call(ctx, request)
 	if id, ok := strings.CutPrefix(reply, "ok "); ok && reservation.MatchString(id) {
 		return id, nil
+	}
+	if save != "" {
+		return "", eventError(reply)
 	}
 	return "", replyError(reply)
 }

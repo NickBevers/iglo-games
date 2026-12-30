@@ -63,25 +63,24 @@ func dispatch(ctx context.Context, host Handler, request string) string {
 		host.Cancel(device, fields[2])
 		return "ok"
 	case "prepare":
-		if len(fields) < 4 || len(fields) > 6 || !token.MatchString(fields[2]) || !history.ValidID(fields[3]) {
+		if len(fields) < 4 || len(fields) > 7 || !token.MatchString(fields[2]) || !history.ValidID(fields[3]) {
 			return "invalid_request"
 		}
-		autoSave := len(fields) >= 5
-		if autoSave && fields[4] != "autosave" {
-			return "invalid_request"
+		boot := fields[4:]
+		autoSave := len(boot) > 0 && boot[0] == "autosave"
+		if autoSave {
+			boot = boot[1:]
 		}
-		var boot []string
-		if len(fields) == 6 {
-			if !trial.ValidCheckpoint(fields[5]) {
-				return "invalid_request"
-			}
-			boot = fields[5:]
+		if _, _, err := trial.LaunchOptions(autoSave, boot); err != nil {
+			return "invalid_request"
 		}
 		id, err := host.Prepare(ctx, device, fields[2], fields[3], autoSave, boot...)
 		if err == nil && reservation.MatchString(id) {
 			return "ok " + id
 		}
 		return errorCode(err)
+	case "events", "preview", "apply", "backups", "restore":
+		return eventReply(host, fields)
 	case "checkpoints", "delete", "load", "save", "pause":
 		return checkpointReply(ctx, host, fields)
 	default:

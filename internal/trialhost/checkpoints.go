@@ -27,7 +27,10 @@ func (s *Supervisor) selection(device, id string) (runner.Game, error) {
 }
 
 func (s *Supervisor) store(game runner.Game) (*checkpoint.Store, string, error) {
-	id, err := checkpoint.GameID(string(game))
+	return s.saveStore(game, "")
+}
+func (s *Supervisor) saveStore(game runner.Game, save string) (*checkpoint.Store, string, error) {
+	id, err := checkpoint.SaveID(string(game), save)
 	if err != nil {
 		return nil, "", runner.ErrHost
 	}
@@ -52,12 +55,12 @@ func publicCheckpoint(e checkpoint.Entry, core string) broker.Checkpoint {
 	return broker.Checkpoint{ID: e.ID, Name: e.Name, Kind: e.Kind, Created: e.Created.UTC(), Compatible: e.Core == core}
 }
 
-func (s *Supervisor) entry(game runner.Game, id string, boot bool) (broker.Checkpoint, error) {
+func (s *Supervisor) entry(game runner.Game, id string, boot bool, save string) (broker.Checkpoint, error) {
 	core, err := s.version(game)
 	if err != nil {
 		return broker.Checkpoint{}, err
 	}
-	store, key, err := s.store(game)
+	store, key, err := s.saveStore(game, save)
 	if err != nil {
 		return broker.Checkpoint{}, err
 	}
@@ -75,11 +78,14 @@ func (s *Supervisor) entry(game runner.Game, id string, boot bool) (broker.Check
 }
 
 func (s *Supervisor) Checkpoints(device, id string) ([]broker.Checkpoint, error) {
+	return s.CheckpointsFor(device, id, "")
+}
+func (s *Supervisor) CheckpointsFor(device, id, save string) ([]broker.Checkpoint, error) {
 	game, err := s.selection(device, id)
 	if err != nil {
 		return nil, err
 	}
-	store, key, err := s.store(game)
+	store, key, err := s.saveStore(game, save)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +108,9 @@ func (s *Supervisor) Checkpoints(device, id string) ([]broker.Checkpoint, error)
 }
 
 func (s *Supervisor) DeleteCheckpoint(device, gameID, id string) error {
+	return s.DeleteCheckpointFor(device, gameID, id, "")
+}
+func (s *Supervisor) DeleteCheckpointFor(device, gameID, id, save string) error {
 	game, err := s.selection(device, gameID)
 	if err != nil {
 		return err
@@ -109,7 +118,7 @@ func (s *Supervisor) DeleteCheckpoint(device, gameID, id string) error {
 	if !trial.ValidCheckpoint(id) {
 		return trial.ErrRequest
 	}
-	store, key, err := s.store(game)
+	store, key, err := s.saveStore(game, save)
 	if err != nil {
 		return err
 	}
@@ -117,36 +126,36 @@ func (s *Supervisor) DeleteCheckpoint(device, gameID, id string) error {
 	return store.Delete(key, id)
 }
 
-func (s *Supervisor) running(device, id string) (*trial.Control, string, error) {
+func (s *Supervisor) running(device, id string) (*trial.Control, *attempt, error) {
 	s.mu.Lock()
 	a := s.active
 	if device == "" || device != s.device || id == "" || a == nil || a.draining {
 		s.mu.Unlock()
-		return nil, "", trial.ErrLaunch
+		return nil, nil, trial.ErrLaunch
 	}
 	s.mu.Unlock()
 	select {
 	case <-a.started:
 	default:
-		return nil, "", trial.ErrLaunch
+		return nil, nil, trial.ErrLaunch
 	}
 	if a.err != nil || id != a.id {
-		return nil, "", trial.ErrLaunch
+		return nil, nil, trial.ErrLaunch
 	}
 	lease, ok := a.reservation.(*trial.Lease)
 	if !ok || !a.autoSave {
-		return nil, "", trial.ErrUnavailable
+		return nil, nil, trial.ErrUnavailable
 	}
 	c, err := lease.Control(device, id)
-	return c, a.game, err
+	return c, a, err
 }
 
 func (s *Supervisor) SaveCheckpoint(ctx context.Context, device, launch, name string) (broker.Checkpoint, error) {
-	c, gameID, err := s.running(device, launch)
+	c, a, err := s.running(device, launch)
 	if err != nil {
 		return broker.Checkpoint{}, err
 	}
-	game, err := s.selection(device, gameID)
+	game, err := s.selection(device, a.game)
 	if err != nil {
 		return broker.Checkpoint{}, err
 	}
@@ -154,7 +163,7 @@ func (s *Supervisor) SaveCheckpoint(ctx context.Context, device, launch, name st
 	if err != nil {
 		return broker.Checkpoint{}, err
 	}
-	e, err := s.entry(game, id, false)
+	e, err := s.entry(game, id, false, a.save)
 	if err != nil || e.Kind != checkpoint.Manual || e.Name != strings.TrimSpace(name) {
 		return broker.Checkpoint{}, runner.ErrHost
 	}

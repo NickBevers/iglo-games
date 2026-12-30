@@ -55,6 +55,17 @@ func GameID(rom string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(hash[:]), nil
 }
 
+func SaveID(rom, save string) (string, error) {
+	switch save {
+	case "":
+		return GameID(rom)
+	case "event":
+		return GameID(rom + "#event")
+	default:
+		return "", ErrInvalid
+	}
+}
+
 func validGame(game string) bool {
 	if len(game) != 43 {
 		return false

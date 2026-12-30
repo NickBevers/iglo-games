@@ -53,6 +53,7 @@ func NewBrokered(c *Catalog, tokens map[string]string, client LaunchBroker) (*Se
 	}
 	s.host = &trialBackend{catalog: &s.catalog, broker: client}
 	s.checkpointRoutes(client)
+	s.eventRoutes(client)
 	if source, ok := client.(recentBroker); ok {
 		s.mux.HandleFunc("GET "+base+"/recent", s.recent(source))
 	}
@@ -91,6 +92,9 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 		if req.Checkpoint != "" {
 			boot = []string{req.Checkpoint}
 		}
+		if req.Save != "" {
+			boot = append(boot, req.Save)
+		}
 		id, err = h.broker.Prepare(ctx, device, req.ID, req.Game, req.AutoSave, boot...)
 	} else {
 		if req.AutoSave {
@@ -114,6 +118,8 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 	}
 }
 
+var ErrUnsupportedConsole = errors.New("unsupported console")
+
 // Selection resolves only opaque IDs from the current catalog. It never
 // treats a request field as an executable path or as a ROM name.
 func (c *Catalog) Selection(id string) (runner.Game, error) {
@@ -123,7 +129,7 @@ func (c *Catalog) Selection(id string) (runner.Game, error) {
 	}
 	selected := runner.Game(g.rom)
 	if !selected.Supported() {
-		return "", errors.New("unsupported console")
+		return "", ErrUnsupportedConsole
 	}
 	if !selected.Valid(c.root.Name()) {
 		return "", runner.ErrMissing

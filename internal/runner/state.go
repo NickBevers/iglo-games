@@ -23,7 +23,7 @@ const suffix = ".iglo-auto"
 
 func (s *Session) candidates(ctx context.Context, name string) (map[string]os.FileInfo, error) {
 	found := make(map[string]os.FileInfo)
-	err := fs.WalkDir(s.root.FS(), "saves", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(s.root.FS(), s.tree, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil

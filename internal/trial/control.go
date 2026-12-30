@@ -204,3 +204,18 @@ func (c *Control) Pause(ctx context.Context, paused bool) error {
 	_, err := c.call(ctx, command{Op: "pause", Paused: &paused})
 	return err
 }
+
+// LaunchOptions accepts an optional checkpoint followed by the save variant.
+func LaunchOptions(auto bool, args []string) (boot, save string, err error) {
+	if len(args) > 0 && args[len(args)-1] == "event" {
+		save = "event"
+		args = args[:len(args)-1]
+	}
+	if len(args) == 0 {
+		return "", save, nil
+	}
+	if len(args) != 1 || !auto || !ValidCheckpoint(args[0]) {
+		return "", "", ErrRequest
+	}
+	return args[0], save, nil
+}

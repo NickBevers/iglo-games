@@ -12,8 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/NickBevers/iglo-games/internal/checkpoint"
+	"github.com/NickBevers/iglo-games/internal/events"
 	"github.com/NickBevers/iglo-games/internal/history"
+	"github.com/NickBevers/iglo-games/internal/pokemongift"
 	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/savefile"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
@@ -37,9 +40,21 @@ type controls interface {
 	Pause(ctx context.Context, device, launch string, paused bool) error
 }
 
-var publicErrors = []error{runner.ErrMissing, runner.ErrCore, runner.ErrBusy, trial.ErrLaunch, trial.ErrUnavailable, trial.ErrRequest, checkpoint.ErrMissing, checkpoint.ErrCore, checkpoint.ErrSpace, checkpoint.ErrLimit, checkpoint.ErrName}
+type variantControls interface {
+	CheckpointsFor(device, game, save string) ([]Checkpoint, error)
+	DeleteCheckpointFor(device, game, id, save string) error
+}
 
-func errorCode(err error) string {
+var publicErrors = []error{
+	runner.ErrMissing, runner.ErrCore, runner.ErrBusy, trial.ErrLaunch, trial.ErrUnavailable, trial.ErrRequest,
+	checkpoint.ErrMissing, checkpoint.ErrCore, checkpoint.ErrSpace, checkpoint.ErrLimit, checkpoint.ErrName,
+	events.ErrMissing, events.ErrUnavailable, pokemongift.ErrApplied, pokemongift.ErrUnsupported,
+	savefile.ErrMissing, savefile.ErrBackup, savefile.ErrChanged, savefile.ErrUnsupported,
+}
+
+func errorCode(err error) string { return PublicCode(err) }
+
+func PublicCode(err error) string {
 	for _, e := range publicErrors {
 		if errors.Is(err, e) {
 			return e.Error()
@@ -72,6 +87,14 @@ func cleanName(name string) (string, error) {
 }
 
 func checkpointReply(ctx context.Context, h Handler, f []string) string {
+	variant := len(f) == 4 && f[0] == "checkpoints" && f[3] == "event" || len(f) == 5 && f[0] == "delete" && f[4] == "event"
+	variants, ok := h.(variantControls)
+	if variant {
+		if !ok {
+			return "events_unavailable"
+		}
+		f = f[:len(f)-1]
+	}
 	if len(f) < 3 || len(f) > 4 {
 		return "invalid_request"
 	}
@@ -88,13 +111,21 @@ func checkpointReply(ctx context.Context, h Handler, f []string) string {
 		if len(f) != 3 || !history.ValidID(id) {
 			return "invalid_request"
 		}
-		value, err = host.Checkpoints(device, id)
+		if variant {
+			value, err = variants.CheckpointsFor(device, id, "event")
+		} else {
+			value, err = host.Checkpoints(device, id)
+		}
 		limit = maxListReply
 	case "delete":
 		if len(f) != 4 || !history.ValidID(id) || !trial.ValidCheckpoint(f[3]) {
 			return "invalid_request"
 		}
-		err = host.DeleteCheckpoint(device, id, f[3])
+		if variant {
+			err = variants.DeleteCheckpointFor(device, id, f[3], "event")
+		} else {
+			err = host.DeleteCheckpoint(device, id, f[3])
+		}
 	case "load":
 		if len(f) != 4 || !reservation.MatchString(id) || !trial.ValidCheckpoint(f[3]) {
 			return "invalid_request"
@@ -135,7 +166,7 @@ func checkpointReply(ctx context.Context, h Handler, f []string) string {
 	return "ok " + string(b)
 }
 
-func (c *Client) control(ctx context.Context, verb, device, id, arg string, out any) error {
+func (c *Client) control(ctx context.Context, verb, device, id, arg string, out any, variant ...string) error {
 	if !token.MatchString(device) {
 		return runner.ErrHost
 	}
@@ -153,12 +184,21 @@ func (c *Client) control(ctx context.Context, verb, device, id, arg string, out 
 	if arg != "" {
 		request += " " + arg
 	}
+	if len(variant) > 0 {
+		if len(variant) != 1 || variant[0] != "event" {
+			return trial.ErrRequest
+		}
+		request += " event"
+	}
 	reply := c.call(ctx, request)
 	if out == nil && reply == "ok" {
 		return nil
 	}
 	if body, ok := strings.CutPrefix(reply, "ok "); ok && out != nil && json.Unmarshal([]byte(body), out) == nil {
 		return nil
+	}
+	if len(variant) > 0 {
+		return eventError(reply)
 	}
 	return replyError(reply)
 }
@@ -189,4 +229,14 @@ func (c *Client) LoadCheckpoint(ctx context.Context, device, launch, id string) 
 
 func (c *Client) Pause(ctx context.Context, device, launch string, paused bool) error {
 	return c.control(ctx, "pause", device, launch, strconv.FormatBool(paused), nil)
+}
+
+func (c *Client) CheckpointsFor(ctx context.Context, device, game, save string) ([]Checkpoint, error) {
+	var list []Checkpoint
+	err := c.control(ctx, "checkpoints", device, game, "", &list, save)
+	return list, err
+}
+
+func (c *Client) DeleteCheckpointFor(ctx context.Context, device, game, id, save string) error {
+	return c.control(ctx, "delete", device, game, id, nil, save)
 }

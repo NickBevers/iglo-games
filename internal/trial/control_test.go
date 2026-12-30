@@ -291,3 +291,31 @@ func TestControlRunnerTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEventClaim(t *testing.T) {
+	for _, auto := range []bool{false, true} {
+		l, dir, socket := fixture(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		lease := &Lease{Save: "event"}
+		if auto {
+			lease.Checkpoint = testCheckpoint
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- l.handoff(ctx, dir, auto, func(context.Context, *net.UnixConn) bool { return true }, func() (runner.Game, bool) { return runner.Game(game), true }, lease)
+		}()
+		var save string
+		rom, id, c, err := ReceiveSession(ctx, socket, dir, &save)
+		if err != nil || rom != runner.Game(game) || save != "event" || id != lease.Checkpoint || (c != nil) != auto {
+			t.Fatal(rom, id, save, err)
+		}
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+		if c != nil {
+			c.Close()
+			lease.control.Close()
+		}
+		cancel()
+	}
+}

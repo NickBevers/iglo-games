@@ -42,7 +42,18 @@ func fakeRetroArch(mode string) {
 			panic(err)
 		}
 	}
-	slot := "." + testSlot
+	tree := "saves"
+	if mode == "event" {
+		settings, err := os.ReadFile(os.Args[len(os.Args)-1])
+		must(err)
+		for _, key := range []string{"savefile_directory", "savestate_directory"} {
+			if !strings.Contains(string(settings), key+" = \""+os.Getenv("HOME")+"/event-saves\"") {
+				panic("missing event directory")
+			}
+		}
+		tree = "event-saves"
+	}
+	slot := "." + strings.Replace(testSlot, "/saves/", "/"+tree+"/", 1)
 	must(os.MkdirAll(filepath.Dir(slot), 0700))
 	fmt.Print(strings.Repeat("noise", 100000))
 	scanner := bufio.NewScanner(os.Stdin)
@@ -87,7 +98,7 @@ func fakeRetroArch(mode string) {
 			fmt.Print("SLOT 999")
 			state, err := os.ReadFile(slot + "999")
 			must(err)
-			must(os.WriteFile("saves/"+testStem+".srm", state, 0600))
+			must(os.WriteFile(tree+"/"+testStem+".srm", state, 0600))
 		default:
 			panic(scanner.Text())
 		}
@@ -135,11 +146,22 @@ func wantBytes(t *testing.T, path, want string) {
 }
 
 func TestSessionLoad(t *testing.T) {
-	c := fakeConfig(t, "play")
-	slot := c.Profile + testSlot
+	for _, mode := range []string{"play", "event"} {
+		t.Run(mode, func(t *testing.T) { testSessionLoad(t, mode) })
+	}
+}
+
+func testSessionLoad(t *testing.T, mode string) {
+	c := fakeConfig(t, mode)
+	main := c.Profile + "/saves/" + testStem + ".srm"
+	if mode == "event" {
+		c.Save = "event"
+		check(t, os.WriteFile(main, []byte("main"), 0600))
+	}
+	slot := c.Profile + strings.Replace(testSlot, "/saves/", "/"+c.saveTree()+"/", 1)
 	check(t, os.MkdirAll(filepath.Dir(slot), 0700))
 	check(t, os.WriteFile(slot, []byte("original"), 0600))
-	srm := c.Profile + "/saves/" + testStem + ".srm"
+	srm := c.Profile + "/" + c.saveTree() + "/" + testStem + ".srm"
 	check(t, os.WriteFile(srm, []byte("battery"), 0600))
 	s, stop := startSession(t, c)
 	ctx := t.Context()
@@ -150,6 +172,9 @@ func TestSessionLoad(t *testing.T) {
 	}
 	for range 6 {
 		check(t, s.Load(ctx, e.ID))
+		// The fake acknowledges the command before writing battery memory.
+		_, err = s.SetPaused(ctx, false)
+		check(t, err)
 		wantBytes(t, slot+"999", "1")
 		wantBytes(t, slot, "original")
 	}
@@ -163,6 +188,9 @@ func TestSessionLoad(t *testing.T) {
 	stop()
 	wantBytes(t, slot, "original")
 	wantBytes(t, srm, "1")
+	if mode == "event" {
+		wantBytes(t, main, "main")
+	}
 	files, err := filepath.Glob(dir + "backups/*.srm")
 	check(t, err)
 	if len(files) != 2 {

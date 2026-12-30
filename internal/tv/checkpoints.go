@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"unicode/utf8"
 
 	"github.com/NickBevers/iglo-games/internal/broker"
-	"github.com/NickBevers/iglo-games/internal/checkpoint"
-	"github.com/NickBevers/iglo-games/internal/runner"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
@@ -53,12 +51,7 @@ func body(w http.ResponseWriter, r *http.Request, optional bool, fields map[stri
 }
 
 func checkpointCode(err error) string {
-	for _, e := range []error{checkpoint.ErrMissing, checkpoint.ErrName, checkpoint.ErrCore, checkpoint.ErrSpace, checkpoint.ErrLimit, runner.ErrMissing, runner.ErrBusy, trial.ErrLaunch, trial.ErrUnavailable, trial.ErrRequest} {
-		if errors.Is(err, e) {
-			return e.Error()
-		}
-	}
-	return "host_offline"
+	return broker.PublicCode(err)
 }
 
 func launchError(w http.ResponseWriter, code string) {
@@ -67,24 +60,41 @@ func launchError(w http.ResponseWriter, code string) {
 		fail(w, http.StatusInsufficientStorage, code)
 	case "invalid_request", "invalid_name":
 		fail(w, 400, code)
-	case "game_missing", "launch_missing", "checkpoint_missing":
+	case "save_missing", "event_missing", "backup_missing", "game_missing", "launch_missing", "checkpoint_missing":
 		fail(w, 404, code)
-	case "session_busy", "core_mismatch", "checkpoint_limit":
+	case "event_applied", "save_changed", "session_busy", "core_mismatch", "checkpoint_limit":
 		fail(w, 409, code)
-	case "unsupported_console", "core_missing", "checkpoints_unavailable":
+	case "save_unsupported", "events_unavailable", "unsupported_console", "core_missing", "checkpoints_unavailable":
 		fail(w, 422, code)
 	default:
 		fail(w, 503, "host_offline")
 	}
 }
 
+type variantBroker interface {
+	CheckpointsFor(context.Context, string, string, string) ([]broker.Checkpoint, error)
+	DeleteCheckpointFor(context.Context, string, string, string, string) error
+}
+
 func (s *Service) checkpointRoutes(client LaunchBroker) {
+	variants, _ := client.(variantBroker)
 	c, _ := client.(checkpointBroker)
 	route := func(pattern string, handler func(http.ResponseWriter, *http.Request, string, string) error) {
 		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if c == nil {
 				fail(w, 422, "checkpoints_unavailable")
 				return
+			}
+			if r.URL.RawQuery != "" {
+				q, err := url.ParseQuery(r.URL.RawQuery)
+				if err != nil || r.Method == "POST" || len(q) != 1 || len(q["save"]) != 1 || q.Get("save") != "event" {
+					launchError(w, "invalid_request")
+					return
+				}
+				if variants == nil {
+					launchError(w, "events_unavailable")
+					return
+				}
 			}
 			if r.Method != "POST" && !body(w, r, true, nil) {
 				fail(w, 400, "invalid_request")
@@ -96,7 +106,13 @@ func (s *Service) checkpointRoutes(client LaunchBroker) {
 		})
 	}
 	route("GET "+base+"/games/{id}/checkpoints", func(w http.ResponseWriter, r *http.Request, d, id string) error {
-		list, err := c.Checkpoints(r.Context(), d, id)
+		var list []broker.Checkpoint
+		var err error
+		if r.URL.RawQuery != "" {
+			list, err = variants.CheckpointsFor(r.Context(), d, id, "event")
+		} else {
+			list, err = c.Checkpoints(r.Context(), d, id)
+		}
 		if err == nil {
 			if list == nil {
 				list = []broker.Checkpoint{}
@@ -110,7 +126,13 @@ func (s *Service) checkpointRoutes(client LaunchBroker) {
 		if !trial.ValidCheckpoint(cid) {
 			return trial.ErrRequest
 		}
-		if err := c.DeleteCheckpoint(r.Context(), d, id, cid); err != nil {
+		var err error
+		if r.URL.RawQuery != "" {
+			err = variants.DeleteCheckpointFor(r.Context(), d, id, cid, "event")
+		} else {
+			err = c.DeleteCheckpoint(r.Context(), d, id, cid)
+		}
+		if err != nil {
 			return err
 		}
 		w.WriteHeader(204)

@@ -25,8 +25,8 @@ type generation struct {
 }
 
 type attempt struct {
-	request, game, id, checkpoint string
-	autoSave                      bool
+	request, game, id, checkpoint, save string
+	autoSave                            bool
 	generation
 	started  chan struct{}
 	finished chan struct{}
@@ -40,14 +40,15 @@ type Supervisor struct {
 	selectGame func(string) (runner.Game, error)
 	provision  func(context.Context, runner.Game, bool) (generation, error)
 
-	mu             sync.Mutex
-	active         *attempt
-	failed         bool
-	historyDir     string
-	profile, cores string
-	ledger         string
-	used           map[string]bool
-	workers        sync.WaitGroup
+	mu                      sync.Mutex
+	active                  *attempt
+	failed                  bool
+	historyDir              string
+	profile, cores, library string
+	editing                 bool
+	ledger                  string
+	used                    map[string]bool
+	workers                 sync.WaitGroup
 }
 
 // Prepare serializes launches without holding the mutex while calling Docker.
@@ -60,15 +61,12 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if err != nil {
 		return "", err
 	}
-	if len(checkpointID) > 1 || len(checkpointID) == 1 && (!autoSave || !trial.ValidCheckpoint(checkpointID[0])) {
-		return "", trial.ErrRequest
+	boot, save, err := trial.LaunchOptions(autoSave, checkpointID)
+	if err != nil {
+		return "", err
 	}
 	if autoSave && game.CoreFile() == "" {
 		return "", trial.ErrUnavailable
-	}
-	var boot string
-	if len(checkpointID) == 1 {
-		boot = checkpointID[0]
 	}
 	s.mu.Lock()
 	if s.failed || ctx.Err() != nil || s.ctx.Err() != nil {
@@ -98,10 +96,21 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 		a = s.active
 	}
 	// Only a new launch needs the state. Keep disk reads outside the lock.
-	if a == nil && boot != "" {
+	if s.editing {
 		s.mu.Unlock()
-		if _, err := s.entry(game, boot, true); err != nil {
-			return "", err
+		return "", runner.ErrBusy
+	}
+	if a == nil && (boot != "" || save != "") {
+		s.mu.Unlock()
+		if save != "" {
+			if err := s.eventSave(game, gameID); err != nil {
+				return "", err
+			}
+		}
+		if boot != "" {
+			if _, err := s.entry(game, boot, true, save); err != nil {
+				return "", err
+			}
 		}
 		s.mu.Lock()
 		if s.failed || ctx.Err() != nil || s.ctx.Err() != nil {
@@ -109,6 +118,10 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 			return "", runner.ErrHost
 		}
 		a = s.active
+	}
+	if s.editing {
+		s.mu.Unlock()
+		return "", runner.ErrBusy
 	}
 	if a == nil {
 		if s.ledger != "" {
@@ -128,11 +141,11 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 			}
 			s.used[requestID] = true
 		}
-		a = &attempt{request: requestID, game: gameID, autoSave: autoSave, checkpoint: boot, started: make(chan struct{}), finished: make(chan struct{})}
+		a = &attempt{request: requestID, game: gameID, autoSave: autoSave, checkpoint: boot, save: save, started: make(chan struct{}), finished: make(chan struct{})}
 		s.active = a
 
 		s.workers.Go(func() { s.run(a, game) })
-	} else if a.request != requestID || a.game != gameID || a.autoSave != autoSave || a.checkpoint != boot {
+	} else if a.request != requestID || a.game != gameID || a.autoSave != autoSave || a.checkpoint != boot || a.save != save {
 		s.mu.Unlock()
 		return "", runner.ErrBusy
 	}
@@ -159,6 +172,7 @@ func (s *Supervisor) run(a *attempt, game runner.Game) {
 		a.generation = g
 		if l, ok := g.reservation.(*trial.Lease); ok {
 			l.Checkpoint = a.checkpoint
+			l.Save = a.save
 			if s.historyDir != "" {
 				l.HandedOff = func() { s.record(s.device, a.game) }
 			}
@@ -175,7 +189,7 @@ func (s *Supervisor) run(a *attempt, game runner.Game) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.failed = err != nil
+	s.failed = err != nil && !(a.err == runner.ErrBusy && g.reservation == nil)
 	s.active = nil
 	close(a.finished)
 }

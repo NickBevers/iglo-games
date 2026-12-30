@@ -4,7 +4,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
+)
+
+var (
+	ErrApplied     = errors.New("event_applied")
+	ErrUnsupported = errors.New("save_unsupported")
+	ErrAsset       = errors.New("unrecognized Azure Flute distribution ROM")
 )
 
 const (
@@ -29,7 +36,7 @@ func ApplyAzureFlute(save, rom []byte) ([]byte, error) {
 	// This offset is specific to the English and European Gen IV Digiex pack.
 	// A digest identifies the verified asset before using that layout.
 	if len(rom) != AzureROMSize || fmt.Sprintf("%x", sha256.Sum256(rom)) != "81d96569838c875521ac308658e1e6b8ba2b8323593cd3f601f7efb1d1df4d41" {
-		return nil, fmt.Errorf("unrecognized Azure Flute distribution ROM")
+		return nil, ErrAsset
 	}
 	const cardOffset = 0x16fc50
 	return queueAzureFlute(save, rom[cardOffset:cardOffset+cardSize])
@@ -37,7 +44,7 @@ func ApplyAzureFlute(save, rom []byte) ([]byte, error) {
 
 func queueAzureFlute(save, card []byte) ([]byte, error) {
 	if len(save) != SaveSize {
-		return nil, fmt.Errorf("expected a 512 KiB raw Pokémon Platinum save")
+		return nil, fmt.Errorf("expected a 512 KiB raw Pokémon Platinum save: %w", ErrUnsupported)
 	}
 	if len(card) != cardSize || binary.LittleEndian.Uint16(card) != azureGiftType ||
 		binary.LittleEndian.Uint16(card[0x150:]) != azureCardID {
@@ -51,27 +58,27 @@ func queueAzureFlute(save, card []byte) ([]byte, error) {
 		return nil, fmt.Errorf("Platinum box data: %w", err)
 	}
 	if save[general+0x81] != 2 {
-		return nil, fmt.Errorf("this card requires an English Pokémon Platinum save")
+		return nil, fmt.Errorf("this card requires an English Pokémon Platinum save: %w", ErrUnsupported)
 	}
 	output := bytes.Clone(save)
 	block := output[general : general+generalSize]
 	flags := block[mysteryOffset : mysteryOffset+0x100]
 	if flags[azureCardID/8]&(1<<(azureCardID%8)) != 0 {
-		return nil, fmt.Errorf("the Azure Flute Wonder Card was already received")
+		return nil, fmt.Errorf("the Azure Flute Wonder Card was already received: %w", ErrApplied)
 	}
 
 	gifts := block[mysteryOffset+0x100:]
 	cards := gifts[8*giftSize:]
 	giftSlot := emptySlot(gifts, giftSize, 8)
 	cardSlot := emptySlot(cards, cardSize, 3)
-	if giftSlot == -1 || cardSlot == -1 {
-		return nil, fmt.Errorf("Mystery Gift slots are full")
-	}
 	for i := range 3 {
 		slot := cards[i*cardSize:]
 		if binary.LittleEndian.Uint16(slot) != 0 && binary.LittleEndian.Uint16(slot[0x150:]) == azureCardID {
-			return nil, fmt.Errorf("the Azure Flute Wonder Card is already present")
+			return nil, fmt.Errorf("the Azure Flute Wonder Card is already present: %w", ErrApplied)
 		}
+	}
+	if giftSlot == -1 || cardSlot == -1 {
+		return nil, fmt.Errorf("Mystery Gift slots are full: %w", ErrUnsupported)
 	}
 	copy(cards[cardSlot*cardSize:], card)
 	copy(gifts[giftSlot*giftSize:], card[:giftSize])
@@ -125,7 +132,7 @@ func activeBlock(save []byte, offset, size int) (int, error) {
 	case secondValid:
 		return secondStart, nil
 	default:
-		return 0, fmt.Errorf("both save blocks failed format or checksum validation")
+		return 0, fmt.Errorf("both save blocks failed format or checksum validation: %w", ErrUnsupported)
 	}
 }
 

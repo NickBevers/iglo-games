@@ -16,6 +16,7 @@ import (
 // before construction. Never share a generation with a second Wolf process.
 type Lease struct {
 	Checkpoint string
+	Save       string
 	control    *Control
 	// These hooks are set only by the dedicated host before Prepare.
 	HandedOff func()

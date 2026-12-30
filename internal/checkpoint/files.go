@@ -146,7 +146,7 @@ func (s *Store) save(dir *os.Root, game, source, name string) error {
 		return err
 	}
 	// A link shares permissions. Never chmod a profile supplied inode.
-	if info.Mode() == 0600 {
+	if info.Mode() == 0600 && !strings.HasPrefix(source, "event-saves/") {
 		err = s.root.Link(source, "checkpoints/"+game+"/"+name)
 		if err == nil {
 			linked, err := dir.Lstat(name)

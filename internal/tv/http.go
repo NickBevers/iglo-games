@@ -111,14 +111,18 @@ var requestID = regexp.MustCompile("^[a-zA-Z0-9._~-]{1,128}$")
 
 func (s *Service) prepare(w http.ResponseWriter, r *http.Request) {
 	var req request
-	fields := map[string]any{"game_id": &req.Game, "request_id": &req.ID, "auto_save": &req.AutoSave, "checkpoint_id": &req.Checkpoint}
-	if !body(w, r, false, fields) || req.Game == "" || !requestID.MatchString(req.ID) || fields["checkpoint_id"] == nil && (!req.AutoSave || !trial.ValidCheckpoint(req.Checkpoint)) {
+	fields := map[string]any{"save": &req.Save, "game_id": &req.Game, "request_id": &req.ID, "auto_save": &req.AutoSave, "checkpoint_id": &req.Checkpoint}
+	if !body(w, r, false, fields) || fields["save"] == nil && req.Save != "event" || req.Game == "" || !requestID.MatchString(req.ID) || fields["checkpoint_id"] == nil && (!req.AutoSave || !trial.ValidCheckpoint(req.Checkpoint)) {
 		fail(w, 400, "invalid_request")
 		return
 	}
-	if req.Checkpoint != "" {
+	if req.Checkpoint != "" || req.Save != "" {
 		h, ok := s.host.(*trialBackend)
 		if !ok || h.broker == nil {
+			if req.Save != "" {
+				fail(w, 422, "events_unavailable")
+				return
+			}
 			fail(w, 422, "checkpoints_unavailable")
 			return
 		}

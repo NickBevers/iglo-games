@@ -38,7 +38,7 @@ func main() {
 	var control *trial.Control
 	if *claim != "" {
 		request, cancel := context.WithTimeout(ctx, 30*time.Second)
-		selection, c.Checkpoint, control, err = trial.ReceiveControl(request, *claim, c.Library)
+		selection, c.Checkpoint, control, err = trial.ReceiveSession(request, *claim, c.Library, &c.Save)
 		cancel()
 		if control != nil {
 			c.AutoSave = true

@@ -32,6 +32,7 @@ type Config struct {
 	AutoSave                    bool   // Periodic checkpoints for RetroArch.
 	CheckpointRetroArch         string // Optional trusted binary for checkpoints.
 	Checkpoint                  string
+	Save                        string
 	OnSession                   func(*Session)
 	timing                      sessionTiming
 }
@@ -92,6 +93,14 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	}
 	if !hostPath(c.Library) || !hostPath(c.Profile) || strings.Contains(c.Profile, "|") {
 		return ErrHost
+	}
+	if c.Save != "" && (c.Save != "event" || emu == dolphin || strings.ContainsAny(c.Profile, "\\\"")) {
+		return ErrHost
+	}
+	if c.Save == "event" {
+		if err := c.checkEventTree(); err != nil {
+			return err
+		}
 	}
 	if c.Checkpoint != "" && (!c.AutoSave || emu == dolphin) {
 		return ErrNoSession
@@ -174,6 +183,12 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 				return err
 			}
 			settings += dsSettings
+		} else if c.Save == "event" {
+			dir := filepath.Join(c.Profile, c.saveTree())
+			settings += "savefile_directory = \"" + dir + "\"\nsavestate_directory = \"" + dir + "\"\n"
+		}
+		if c.Save == "event" {
+			settings += "config_save_on_exit = \"false\"\n"
 		}
 		if settings != "" {
 			override, err := os.CreateTemp(c.Profile, ".iglo-retroarch-*.cfg")

@@ -95,6 +95,12 @@ func (l *Listener) handoff(ctx context.Context, library string, autoSave bool, a
 		return runner.ErrHost
 	}
 	line := string(rom) + "\n"
+	if lease != nil && lease.Save != "" {
+		if lease.Save != "event" {
+			return runner.ErrHost
+		}
+		line += "save=event\n"
+	}
 	if autoSave {
 		line += "autosave\n"
 		if lease != nil && lease.Checkpoint != "" {
@@ -155,6 +161,19 @@ func ReceiveLaunch(ctx context.Context, socket, library string) (runner.Game, bo
 
 // ReceiveControl transfers the stream only after a complete autosave head.
 func ReceiveControl(ctx context.Context, socket, library string) (runner.Game, string, *Control, error) {
+	var save string
+	game, id, c, err := ReceiveSession(ctx, socket, library, &save)
+	if save != "" {
+		if c != nil {
+			c.Close()
+		}
+		return "", "", nil, runner.ErrHost
+	}
+	return game, id, c, err
+}
+
+func ReceiveSession(ctx context.Context, socket, library string, save *string) (runner.Game, string, *Control, error) {
+	*save = ""
 	deadline, ok := ctx.Deadline()
 	if !ok || !filepath.IsAbs(socket) {
 		return "", "", nil, runner.ErrHost
@@ -167,7 +186,7 @@ func ReceiveControl(ctx context.Context, socket, library string) (runner.Game, s
 	defer stop()
 	c := newControl(conn)
 	if conn.SetDeadline(deadline) == nil {
-		game, id, auto, ok := c.head(library)
+		game, id, auto, ok := c.head(library, save)
 		if ok && stop() && ctx.Err() == nil && conn.SetDeadline(time.Time{}) == nil {
 			if auto {
 				return game, id, c, nil
@@ -180,13 +199,17 @@ func ReceiveControl(ctx context.Context, socket, library string) (runner.Game, s
 	return "", "", nil, runner.ErrHost
 }
 
-func (c *Control) head(library string) (runner.Game, string, bool, bool) {
+func (c *Control) head(library string, save *string) (runner.Game, string, bool, bool) {
 	line, err := c.line()
 	game := runner.Game(strings.TrimSuffix(line, "\n"))
 	if err != nil || len(game) > maxSelection || strings.ContainsRune(line, '\r') || !game.Valid(library) {
 		return "", "", false, false
 	}
 	option, err := c.line()
+	if err == nil && option == "save=event\n" {
+		*save = "event"
+		option, err = c.line()
+	}
 	if err == io.EOF && option == "" {
 		return game, "", false, true
 	}
