@@ -97,6 +97,14 @@ func TestInspection(t *testing.T) {
 	if !r.running(ctx, sock) || r.Exited(ctx, sock) {
 		t.Fatal("live runner misidentified")
 	}
+	for _, caps := range [][2]string{{"CAP_NET_ADMIN", "CAP_NET_RAW"}, {"net_admin", "NET_RAW"}, {"cap_net_admin", "all"}} {
+		c = expectedDocker(r)
+		c.HostConfig.CapAdd, c.HostConfig.CapDrop = []string{caps[0]}, []string{caps[1]}
+		response.Store(&c)
+		if !r.running(ctx, sock) {
+			t.Fatal("input capability rejected", caps)
+		}
+	}
 	for name, change := range map[string]func(*inspection){
 		"wrong id":      func(c *inspection) { c.ID = strings.Repeat("f", 64) },
 		"wrong client":  func(c *inspection) { c.Name += "1" },
@@ -107,7 +115,17 @@ func TestInspection(t *testing.T) {
 		"paused":        func(c *inspection) { *c.State.Paused = true },
 		"privileged":    func(c *inspection) { *c.HostConfig.Privileged = true },
 		"missing field": func(c *inspection) { c.HostConfig.Privileged = nil },
-		"network":       func(c *inspection) { c.HostConfig.NetworkMode = "host" },
+		"two caps": func(c *inspection) {
+			c.HostConfig.CapAdd, c.HostConfig.CapDrop = []string{"NET_ADMIN", "SYS_ADMIN"}, []string{"NET_RAW"}
+		},
+		"other cap": func(c *inspection) {
+			c.HostConfig.CapAdd, c.HostConfig.CapDrop = []string{"SYS_ADMIN"}, []string{"NET_RAW"}
+		},
+		"every cap": func(c *inspection) {
+			c.HostConfig.CapAdd, c.HostConfig.CapDrop = []string{"ALL"}, []string{"NET_RAW"}
+		},
+		"no raw drop": func(c *inspection) { c.HostConfig.CapAdd = []string{"NET_ADMIN"} },
+		"network":     func(c *inspection) { c.HostConfig.NetworkMode = "host" },
 		"wrong profile": func(c *inspection) {
 			for i, m := range c.Mounts {
 				if m.Destination == "/home/retro" {

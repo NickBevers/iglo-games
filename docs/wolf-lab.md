@@ -64,7 +64,8 @@ image revision before testing. These paths refer to
    The final script loads launch-comp and launches a fixed ES-DE command.
    Preserve that chain and compositor setup. Replace only the final script
    with a read only bind. Verify the scripts again on the lab image. Never
-   add privileges to get past a failed check.
+   add privileges to get past a failed check. The one reviewed exception
+   is NET_ADMIN, see [Input and display](gpu-host.md#input-and-display).
 4. Build the runner for the game container architecture. For amd64 run
    `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o iglo-games-gba ./cmd/iglo-games-gba`.
    Use a fresh private runtime directory per trial. In
