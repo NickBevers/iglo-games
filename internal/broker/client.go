@@ -39,7 +39,7 @@ func (c *Client) call(ctx context.Context, request string) string {
 	if _, err := sock.Write([]byte(request)); err != nil {
 		return ""
 	}
-	if strings.HasPrefix(request, "checkpoints ") {
+	if strings.HasPrefix(request, "checkpoints ") || strings.HasPrefix(request, "versions ") {
 		return packet(sock, maxListReply)
 	}
 	verb, _, _ := strings.Cut(request, " ")

@@ -15,11 +15,15 @@ import (
 
 // Root can follow links inside the profile. Check the opened inode too.
 func checked(root *os.Root, name string, dir bool) (*os.File, os.FileInfo, error) {
+	return checkedOpen(root, name, dir, 0)
+}
+
+func checkedOpen(root *os.Root, name string, dir bool, extra int) (*os.File, os.FileInfo, error) {
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, nil, err
 	}
-	flags := os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	flags := extra | os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 	if dir {
 		flags |= syscall.O_DIRECTORY
 	}
@@ -39,9 +43,17 @@ func checked(root *os.Root, name string, dir bool) (*os.File, os.FileInfo, error
 }
 
 func directory(root *os.Root, dir string, create bool) (*os.Root, error) {
+	return walkDirectory(root, dir, create, nil)
+}
+
+func walkDirectory(root *os.Root, dir string, create bool, uid *uint32) (*os.Root, error) {
 	current, err := root.OpenRoot(".")
 	if err != nil {
 		return nil, err
+	}
+	if uid != nil && !ownedDir(current, *uid) {
+		current.Close()
+		return nil, ErrInvalid
 	}
 	if dir == "." {
 		return current, nil
@@ -51,6 +63,10 @@ func directory(root *os.Root, dir string, create bool) (*os.Root, error) {
 		current.Close()
 		if err != nil {
 			return nil, err
+		}
+		if uid != nil && !ownedDir(next, *uid) {
+			next.Close()
+			return nil, ErrInvalid
 		}
 		current = next
 	}

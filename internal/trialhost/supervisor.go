@@ -44,6 +44,7 @@ type Supervisor struct {
 	active                  *attempt
 	failed                  bool
 	historyDir              string
+	profileUID              uint32
 	profile, cores, library string
 	editing                 bool
 	ledger                  string

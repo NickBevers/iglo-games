@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +49,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		s.Close()
 		running.Wait()
 	}()
+	versions := make(chan struct{}, 1)
 	slots := make(chan struct{}, 8)
 	for {
 		conn, err := s.listener.AcceptUnix()
@@ -64,8 +66,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		select {
 		case slots <- struct{}{}:
 			running.Go(func() {
-				defer func() { <-slots }()
-				s.handle(ctx, conn)
+				s.handle(ctx, conn, slots, versions)
 			})
 		default:
 			conn.Close()
@@ -73,7 +74,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 }
 
-func (s *Server) handle(parent context.Context, conn *net.UnixConn) {
+func (s *Server) handle(parent context.Context, conn *net.UnixConn, slots, versions chan struct{}) {
+	defer func() { <-slots }()
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -82,9 +84,24 @@ func (s *Server) handle(parent context.Context, conn *net.UnixConn) {
 	if conn.SetReadDeadline(time.Now().Add(2*time.Second)) != nil {
 		return
 	}
-	request := packet(conn, maxPacket)
+	request := packet(conn, maxVersionPacket)
+	verb, _, _ := strings.Cut(request, " ")
+	if len(request) > maxPacket && verb != "versions" && verb != "choose" && verb != "forget" {
+		return
+	}
 	if request == "" || conn.SetReadDeadline(time.Time{}) != nil {
 		return
+	}
+	busy := false
+	if verb == "versions" {
+		// A disk scan can outlive its client. Give its launch slot back now.
+		select {
+		case versions <- struct{}{}:
+			<-slots
+			slots = versions
+		default:
+			busy = true
+		}
 	}
 	// A closing catalog connection or another packet interrupts Prepare.
 	go func() {
@@ -92,7 +109,7 @@ func (s *Server) handle(parent context.Context, conn *net.UnixConn) {
 		conn.Read(b[:])
 		cancel()
 	}()
-	reply := dispatch(ctx, s.host, request)
+	reply := dispatchRequest(ctx, s.host, request, busy)
 	if ctx.Err() == nil {
 		conn.Write([]byte(reply))
 	}

@@ -22,11 +22,12 @@ type backend interface {
 	cancel(context.Context, string, string) error
 }
 type Service struct {
-	catalog atomic.Pointer[Catalog]
-	devices map[[32]byte]string
-	host    backend
-	mux     *http.ServeMux
-	pick    func(int) int
+	catalog  atomic.Pointer[Catalog]
+	devices  map[[32]byte]string
+	host     backend
+	versions versionBroker
+	mux      *http.ServeMux
+	pick     func(int) int
 }
 
 // New accepts a dedicated random bearer for each TV. No Wolf adapter is
