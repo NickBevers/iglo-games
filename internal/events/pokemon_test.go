@@ -47,7 +47,7 @@ func TestDistributions(t *testing.T) {
 		if i >= 53 {
 			want = "eggs"
 		}
-		if a.Group != want || a != registry[i+1].Info {
+		if a.Group != want || a != registry[i].Info {
 			t.Fatal(a)
 		}
 	}

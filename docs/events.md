@@ -2,17 +2,33 @@
 
 ## Platinum
 
-The TV offers the Azure Flute for English Platinum. The host checks four bytes at ROM offset `0x0C`. GameTDB lists [CPUE](https://www.gametdb.com/DS/CPUE) and [CPUP](https://www.gametdb.com/DS/CPUP) as English. The save must also be English.
+English Platinum supports four gifts. The host checks for `CPUE` or `CPUP` at ROM offset `0x0C` and English in the save. Both versions use the same files. The North American Secret Key and UK card have identical gift data and the same Platinum version mask.
 
-Keep this file under the library root. The host checks its SHA256 before importing.
+Keep the Azure Flute ROM and the three 856 byte Wonder Cards under the library root. The host checks each file’s size, SHA256, gift type and card number on preview and apply.
 
 ```text
 Pokémon Event Distributions/Community Packs/203 Azure Flute EUR (unofficial) (DPPt).nds
+Pokémon Event Distributions/Event Files/Released/Gen 4/Wondercards/ENG/017 Pt - Item Secret Key (NA) (ENG).wc4
+Pokémon Event Distributions/Event Files/Released/Gen 4/Wondercards/ENG/018 Pt - Item Member Card (ENG).wc4
+Pokémon Event Distributions/Event Files/Released/Gen 4/Wondercards/ENG/020 Pt - Item Oak's Letter (ENG).wc4
 ```
 
 Save in the game and quit. Preview the event and confirm it with the returned digest. The first import copies `saves/nds/<stem>.srm` to `event-saves/nds/<stem>.srm` and edits the copy. Later imports and restores use only that copy.
 
-Launch with `"save":"event"` to play the copy. Use `?save=event` to list or delete its checkpoints. Earlier checkpoints contain old battery data. Start from the save in the game and speak to the deliveryman in a Poké Mart.
+Launch with `"save":"event"` to play the copy. Use `?save=event` to list or delete its checkpoints. Earlier checkpoints contain old battery data. Start from the save in the game. Talk to the delivery man in a Poké Mart. Already there? Leave and return. Collect each gift and save again.
+
+Platinum stores eight pending gifts and three Wonder Cards. All four gifts can wait together. Once the album is full the importer queues the gift alone and records the card number. Each import also repairs a pending Azure Flute that the old importer linked one slot past its card, unless the linked card is also type 10.
+
+| Event | Where and when |
+| --- | --- |
+| `azure-flute` | Enter the Hall of Fame and get the National Pokédex. At Spear Pillar, play the flute one step up from the entrance on tile (31, 52). |
+| `secret-key` | Once Team Galactic leaves Eterna City’s Galactic building, check the top left wall on 1F to open Rotom’s room. |
+| `member-card` | Enter the Hall of Fame, get the National Pokédex and wake the boy in Canalave with a Lunar Wing. Visit Canalave’s Harbor Inn. |
+| `oaks-letter` | After entering the Hall of Fame and getting the National Pokédex, meet Professor Oak at the stone tablet on Route 224. |
+
+A received card number, matching card or gift type, or the item in Key Items returns `event_applied` (409). Eight pending gifts return `gift_slots_full` (409). Collect a gift at a Poké Mart, save and quit before trying again.
+
+The importer checks both partitions as in `SaveData_LoadCheck` in `src/savedata.c` at pret/pokeplatinum `e57ce1b02786`. The newest valid trainer and box blocks can come from either partition. Missing blocks or different global counters return `save_unsupported` (422), even when the game could recover an older state.
 
 ## Emerald
 
