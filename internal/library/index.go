@@ -8,11 +8,20 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
 	"unicode/utf8"
 )
+
+type Console struct{ ID, Label string }
+
+var Consoles = []Console{
+	{"gb", "Game Boy"}, {"gbc", "Game Boy Color"}, {"gba", "Game Boy Advance"},
+	{"nds", "Nintendo DS"}, {"n64", "Nintendo 64"}, {"gc", "GameCube"},
+	{"snes", "Super Nintendo"}, {"nes", "NES"},
+}
 
 const maxSize = 8 << 20
 
@@ -124,13 +133,9 @@ func parseIndex(data []byte) (Index, error) {
 	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || doc.Systems == nil {
 		return nil, invalid
 	}
+	count, first := 0, ""
 	for system, section := range doc.Systems {
-		switch system {
-		case "gb", "gbc", "gba", "nds", "n64", "gc":
-		default:
-			return nil, invalid
-		}
-		if section.Files == nil {
+		if !valid(system, 255) || strings.ContainsAny(system, `/\`) || system == "." || system == ".." || section.Files == nil {
 			return nil, invalid
 		}
 		for name, m := range section.Files {
@@ -146,6 +151,16 @@ func parseIndex(data []byte) (Index, error) {
 				}
 			}
 		}
+		if !slices.ContainsFunc(Consoles, func(c Console) bool { return c.ID == system }) {
+			if count == 0 || system < first {
+				first = system
+			}
+			count++
+			delete(doc.Systems, system)
+		}
+	}
+	if count > 0 {
+		log.Printf("Skipping unknown consoles in library index. Count %d, first %q", count, first)
 	}
 	return doc.Systems, nil
 }

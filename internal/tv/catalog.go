@@ -61,7 +61,8 @@ func ScanWithIndex(root *os.Root, indexPath string) (*Catalog, error) {
 	if info, err := root.Lstat("roms"); err != nil || !info.IsDir() {
 		return nil, errors.New("missing roms directory")
 	}
-	for _, s := range []system{{"gb", "Game Boy", 0}, {"gbc", "Game Boy Color", 0}, {"gba", "Game Boy Advance", 0}, {"nds", "Nintendo DS", 0}, {"n64", "Nintendo 64", 0}, {"gc", "GameCube", 0}} {
+	for _, console := range library.Consoles {
+		s := system{ID: console.ID, Label: console.Label}
 		dir := "roms/" + s.ID
 		entries, err := readDir(root, dir)
 		if err != nil {
@@ -105,7 +106,7 @@ func ScanWithIndex(root *os.Root, indexPath string) (*Catalog, error) {
 			case "gamelist.xml", "media", "images", "videos", "manuals":
 				continue
 			}
-			if s.ID == "nds" && (!e.Type().IsRegular() || !runner.Game(dir+"/"+name).Supported()) {
+			if (s.ID == "nds" || s.ID == "snes" || s.ID == "nes") && (!e.Type().IsRegular() || !runner.Game(dir+"/"+name).Supported()) {
 				continue
 			}
 			stem := name

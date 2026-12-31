@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
-SYSTEMS = ('gb', 'gbc', 'gba', 'nds', 'n64', 'gc')
+SYSTEMS = ('gb', 'gbc', 'gba', 'nds', 'n64', 'gc', 'snes', 'nes')
 LONG = {'gb': 'Game_Boy', 'gbc': 'Game_Boy_Color', 'gba': 'Game_Boy_Advance', 'nds': 'Nintendo_DS',
         '3ds': 'Nintendo_3DS', 'nes': 'Nintendo_Entertainment_System', 'fds': 'Family_Computer_Disk_System',
         'snes': 'Super_Nintendo_Entertainment_System', 'n64': 'Nintendo_64', 'gc': 'GameCube'}
@@ -219,6 +219,7 @@ SPLIT = {
     ('snes', 'ASX'): [['Winter Gold']],
     ('snes', 'E3'): [["Hakunetsu Pro Yakyuu '94 - Ganba League 3"]],
     ('snes', 'FC'): [['Super F1 Circus Limited']],
+    ('snes', 'G5'): [['Sengoku no Hasha - Tenkafubu e no Michi']],
     ('snes', 'HU'): [["Hebereke's Popoitto"]],
     ('snes', 'LV'): [['Lost Vikings 2', 'Lost Vikings II, The - Norse by Norsewest']],
     ('snes', 'PC'): [['Pachinko Wars II']],
@@ -241,7 +242,15 @@ APART = {(s, key(t)) for s, l in {
 SAME = {(s, key(t)) for s, t in [
     ('gba', 'Megaman - Battle Network 3 - Blue Version'), ('gba', 'Megaman - Battle Network 3 - White Version'), ('gba', 'Silent Scope'),
     ('gba', 'Wakeboarding Unleashed Featuring Shaun Murray'), ('gba', 'Card e-Reader+'),
-    ('nes', 'Final Fantasy III'), ('fds', 'Golf - Japan Course'), ('snes', 'JRA PAT'), ('snes', 'JRA PAT - Wide Taiouban')]}
+    ('nes', 'Final Fantasy III'), ('nes', 'Star Wars'), ('fds', 'Golf - Japan Course'), ('snes', 'JRA PAT'), ('snes', 'JRA PAT - Wide Taiouban')]}
+
+
+# Another game with the same key. This tag, or its full title, tells it apart.
+TAGGED = {(s, key(t)): tag for s, t, tag in [
+    ('nes', 'Star Wars', 'Namco'), ('nes', 'Superman', 'Sunsoft'), ('nes', 'Tetris', 'Tengen'),
+    ('nes', 'NHK Gakuen - Space School - Sansu 6 Nen', 'Ge'), ('snes', 'World Soccer', 'Proto'),
+    ('nes', 'Final Fantasy III', 'Final Fantasy I, II')]}
+
 
 def group(folder, s, names):
     by_stem, by_key = genres(folder, s)
@@ -262,13 +271,16 @@ def group(folder, s, names):
     nodes, bare = C.defaultdict(list), []
     for f in files:
         k = key(f['title'])
+        own = TAGGED.get((s, k)) in (f['title'], *f['tags'])
+        if own:
+            k += '#' + TAGGED[s, k]
         if f['bios']:
             k = 'bios:' + k
         elif f['unofficial'] and not (k in retail and f['re']):
             k = 'unofficial:' + k
         f['key'] = k
         plain = f['early'] or f['unofficial'] or f['bios'] or f['bad']
-        c, m = ('', '') if plain else (f['serial'], family(f))
+        c, m = ('', '') if plain or own else (f['serial'], family(f))
         ids = []
         for v in (c, m):
             for i, titles in enumerate(SPLIT.get((s, v), ()), 1):

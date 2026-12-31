@@ -143,15 +143,17 @@ func (f factory) stage(run string) (trial.Run, error) {
 			return fail()
 		}
 	}
+	// Older seeds can omit SNES, NES and DS cores. A launch that needs
+	// a missing core returns core_missing. Every installed core must be trusted.
+	optional := []string{runner.Snes9xCore, runner.FCEUmmCore}
 	if f.direct {
-		// Older seeds can continue serving their existing systems. The
-		// launcher reports core_missing if DS is requested without the core.
-		for _, name := range []string{"melondsds_libretro.so", "retroarch"} {
-			core := "/cores/" + name
-			if _, err := os.Lstat(seed + core); !os.IsNotExist(err) &&
-				(!trusted(seed+core, false, false) || os.Link(seed+core, run+core) != nil) {
-				return fail()
-			}
+		optional = append(optional, "melondsds_libretro.so", "retroarch")
+	}
+	for _, name := range optional {
+		core := "/cores/" + name
+		if _, err := os.Lstat(seed + core); !os.IsNotExist(err) &&
+			(!trusted(seed+core, false, false) || os.Link(seed+core, run+core) != nil) {
+			return fail()
 		}
 	}
 	for _, name := range []string{"cert.pem", "key.pem", "config.toml"} {

@@ -9,18 +9,18 @@ func TestBatteryProgress(t *testing.T) {
 	for _, fill := range []byte{0, 0xff, 0x52} {
 		b := bytes.Repeat([]byte{fill}, 131072)
 		for _, want := range []bool{false, true} {
-			if got, err := progress(bytes.NewReader(b), 131072, false); err != nil || got != want {
+			if got, err := progress(bytes.NewReader(b), 131072, false, false); err != nil || got != want {
 				t.Fatal(fill, want, got, err)
 			}
 			b[len(b)-1]++
 		}
 	}
 	for _, size := range []int64{0, 511, 513, 131071, 131073, 16 << 20} {
-		if _, err := progress(bytes.NewReader(make([]byte, 131072)), size, false); err == nil {
+		if _, err := progress(bytes.NewReader(make([]byte, 131072)), size, false, false); err == nil {
 			t.Fatal(size)
 		}
 	}
-	if _, err := progress(bytes.NewReader(make([]byte, 511)), 512, false); err == nil {
+	if _, err := progress(bytes.NewReader(make([]byte, 511)), 512, false, false); err == nil {
 		t.Fatal("short read")
 	}
 }
@@ -40,15 +40,15 @@ func TestMupenProgress(t *testing.T) {
 			}
 		}
 	}
-	if got, err := progress(bytes.NewReader(b), 296960, true); got || err != nil {
+	if got, err := progress(bytes.NewReader(b), 296960, true, false); got || err != nil {
 		t.Fatal(got, err)
 	}
-	if _, err := progress(bytes.NewReader(b[:131072]), 131072, true); err == nil {
+	if _, err := progress(bytes.NewReader(b[:131072]), 131072, true, false); err == nil {
 		t.Fatal("wrong size")
 	}
 	for _, offset := range []int{0, 2047, 2048 + 267, 2048 + 32768 + 523, 2048 + 65536 + 768, 133119, 133120, 165887, 165888, 296959} {
 		b[offset] ^= 1
-		if got, err := progress(bytes.NewReader(b), 296960, true); !got || err != nil {
+		if got, err := progress(bytes.NewReader(b), 296960, true, false); !got || err != nil {
 			t.Fatal(offset, err)
 		}
 		b[offset] ^= 1

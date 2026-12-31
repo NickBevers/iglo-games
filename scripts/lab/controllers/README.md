@@ -12,6 +12,9 @@ A and RetroPad Y as B. The tested pad profile maps physical A and B
 directly to RetroPad A and B. This remap sends A to B, B to Y, and
 Y to A. It leaves GB, GBC and GBA alone.
 
+For SNES, copy `Snes9x.rmp` to `config/remaps/Snes9x/`.
+For NES, copy `nes.rmp` to `config/remaps/FCEUmm/`.
+
 Copy the two INI files into the private `.config/dolphin-emu/`
 directory. The controller and the hotkey reader both select the
 Wolf evdev pad. Plus and Minus together send Stop. For unattended

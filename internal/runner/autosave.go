@@ -43,7 +43,7 @@ func (c Config) supportsCheckpoints(ctx context.Context, binary string) bool {
 
 func (c Config) retroArchOverrides(emu emulator) string {
 	var settings string
-	if emu == gambatte {
+	if emu.sortByConsole() {
 		// Different systems can use the same content basename.
 		settings = gameBoyConfig
 	}
@@ -96,6 +96,10 @@ func (c Config) newSession(rom Game, core string) (*Session, error) {
 	name := filepath.Base(string(rom))
 	s := &Session{tree: c.saveTree(), store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
 		jobs: make(chan func()), logged: make(map[string]bool), timing: c.timing}
+	switch rom.emulator() {
+	case Snes9xCore, FCEUmmCore:
+		s.tree = filepath.Dir(rom.SavePath(c.Save))
+	}
 	if s.timing.interval == 0 {
 		s.timing = sessionTiming{time.Minute, 5 * time.Second, 20 * time.Second, time.Second}
 	}

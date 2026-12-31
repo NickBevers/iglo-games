@@ -29,6 +29,9 @@ iglo-games-gba -retroarch /usr/games/retroarch \
 | gb | .gb | gambatte_libretro.so |
 | gbc | .gbc | gambatte_libretro.so |
 | gba | .gba | mgba_libretro.so |
+| nds | .nds .ids | melondsds_libretro.so |
+| snes | .sfc | snes9x_libretro.so |
+| nes | .nes | fceumm_libretro.so |
 | n64 | .z64 .n64 .v64 .bin | mupen64plus_next_libretro.so |
 | gc | .rvz | /Applications/dolphin-emu.AppImage |
 

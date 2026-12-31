@@ -66,6 +66,9 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if err != nil {
 		return "", err
 	}
+	if err := game.CheckOptionalCore(s.cores); err != nil {
+		return "", err
+	}
 	if autoSave && game.CoreFile() == "" {
 		return "", trial.ErrUnavailable
 	}

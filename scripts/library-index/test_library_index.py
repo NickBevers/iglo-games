@@ -18,7 +18,7 @@ class LibraryTest(unittest.TestCase):
             output.write_text('old')
             names.write_text('gba/Sky Pebble (USA).gba\ngba/Blue Stone (Japan).gba\n'
                              'gba/Sky Pebble (Beta).gba\ngba/Wind Tunnel (Sample).gba\n'
-                             'gba/Mist Path (Japan).gba\nnes/Ignored.nes\n')
+                             'gba/Mist Path (Japan).gba\nfds/Ignored.fds\n')
             (folder / 'db').mkdir()
             (folder / 'db/genre.gba').write_text(
                 '\ngame (\n comment "Sky Pebble (USA)"\n genre "Puzzle"\n)\n')
@@ -59,6 +59,22 @@ class LibraryTest(unittest.TestCase):
             self.assertEqual(files['Air Dot (USA).gba']['g'], files['Sky Dot (Japan).gba']['g'])
             self.assertNotEqual(files['Air Dot (USA).gba']['g'], files['Air Dot (Europe).gba']['g'])
 
+    def test_same_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / 'mame').mkdir()
+            (folder / 'mame/nes.xml').write_text(
+                '<software name="a"><description>Star Wars (USA)</description></software>'
+                '<software name="b"><description>Star Wars (Japan, Namco)</description></software>')
+            names = folder / 'names.txt'
+            names.write_text('nes/Star Wars (USA).nes\nnes/Star Wars (Japan) (Namco).nes\n'
+                             'nes/Star Wars (Japan) (Victor).nes\nnes/Final Fantasy III (Japan).nes\n'
+                             'nes/Final Fantasy I, II (Japan).nes\nsnes/Sky Pebble (USA).sfc\n')
+            output = folder / 'index.json'
+            self.assertEqual(build(folder, names, output), [('snes', 1, 1), ('nes', 5, 4)])
+            files = json.loads(output.read_bytes())['systems']['nes']['files']
+            self.assertEqual(files['Star Wars (USA).nes']['g'], files['Star Wars (Japan) (Victor).nes']['g'])
+
     def test_default_release(self):
         for first, second in [
             ('X (USA)', 'X (USA) (Virtual Console)'),
@@ -92,7 +108,7 @@ class LibraryTest(unittest.TestCase):
             for data, message in [
                 (None, 'Cannot read input or write output.'),
                 ('', 'Empty names file.'),
-                ('nes/X.nes', 'No files to index.'),
+                ('fds/X.fds', 'No files to index.'),
                 ('gba/X\u202e.gba', 'Invalid index input.'),
                 ('Sky Pebble', 'Invalid index input.'),
             ]:
