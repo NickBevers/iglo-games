@@ -14,6 +14,11 @@ go run ./cmd/iglo-games -library /data/games \
 
 The default address is 127.0.0.1:8443. Set `-listen` to an explicit address for a private test network. Restart to rotate credentials. Send SIGHUP to the service process to refresh the snapshot. A scan error preserves the previous snapshot. Restart after replacing the share mount.
 
+Set `-library-index` to an absolute path to the optional [private index](scripts/library-index/README.md).
+Use a regular file of at most 8 MiB. Symlinks and files writable by the group or others are refused.
+The service reads the index at startup and on SIGHUP. It swaps the catalog and groups together.
+A bad index logs one warning without names or paths. Missing metadata falls back to file names.
+
 See [PLAN.md](PLAN.md) for routes. Pages contain up to 48 games. Repeat the same system and query with the returned cursor. An empty cursor ends paging. Restart the query on `invalid_cursor`. Queries accept up to 512 bytes. Request IDs accept 1 to 128 URL unreserved ASCII characters. Only populated systems appear. The first 5000 entries per system after exclusions are indexed. IDs follow the exact folder and file name. Moving or renaming a file changes its ID.
 
 Put PNG, JPEG or WebP covers in `covers/<system>`. The server matches the full game name without the extension. It ignores case and extra spaces only for a unique match. It keeps region and edition tags. No external lookup runs.

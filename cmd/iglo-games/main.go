@@ -30,6 +30,7 @@ func main() {
 	var launch launchOptions
 	flag.StringVar(&launch.address, "listen", "127.0.0.1:8443", "HTTPS address")
 	flag.StringVar(&launch.library, "library", "", "Games share")
+	index := flag.String("library-index", "", "absolute path to the private library index")
 	creds := flag.String("devices", "", "private JSON file of TV tokens")
 	cert := flag.String("cert", "", "TLS certificate")
 	key := flag.String("key", "", "TLS private key")
@@ -50,7 +51,7 @@ func main() {
 		log.Fatal("cannot open library")
 	}
 	defer root.Close()
-	c, err := tv.Scan(root)
+	c, err := tv.ScanWithIndex(root, *index)
 	if err != nil {
 		log.Fatal("cannot scan library")
 	}
@@ -71,7 +72,7 @@ func main() {
 	signal.Notify(reload, syscall.SIGHUP)
 	go func() {
 		for range reload {
-			next, err := tv.Scan(root)
+			next, err := tv.ScanWithIndex(root, *index)
 			if err != nil {
 				log.Print("cannot refresh library")
 				continue
