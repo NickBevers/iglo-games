@@ -45,7 +45,7 @@ func TestIndex(t *testing.T) {
 			t.Error("bad shape")
 		}
 	}
-	for _, pair := range [][2]string{{"version", "unknown"}, {"version", "Version"}, {`"version":1`, `"version":2,"version":1`}, {`"Rock"`, "null"}, {`"l":"USA"`, `"l":"bad\n","l":"USA"`}, {"1", "2"}, {`"gba"`, `"snes"`}, {"puzzle", "all"}, {"puzzle", "unknown"}, {"Pebble.gba", "../bad"}, {"Pebble.gba", `a\\b`}, {"USA", "\xff"}, {"USA", `\ud800`}} {
+	for _, pair := range [][2]string{{"version", "unknown"}, {"version", "Version"}, {`"version":1`, `"version":2,"version":1`}, {`"Rock"`, "null"}, {`"l":"USA"`, `"l":"bad\n","l":"USA"`}, {"1", "2"}, {"puzzle", "all"}, {"puzzle", "unknown"}, {"Pebble.gba", "../bad"}, {"Pebble.gba", `a\\b`}, {"USA", "\xff"}, {"USA", `\ud800`}} {
 		write(strings.Replace(sample, pair[0], pair[1], 1))
 		if _, err := readIndex(path); err == nil {
 			t.Error(pair)
@@ -75,5 +75,27 @@ func TestIndex(t *testing.T) {
 	log.SetOutput(&buf)
 	if Load("") != nil || Load(path) != nil || strings.Count(buf.String(), "\n") != 1 || strings.Contains(buf.String(), "index.json") || strings.Contains(buf.String(), "Pebble") {
 		t.Fatal("unsafe fallback")
+	}
+}
+
+func TestUnknownConsole(t *testing.T) {
+	var buf bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&buf)
+	data := strings.Replace(sample, `"systems":{`, `"systems":{"future":{"files":{}},"alpha":{"files":{}},`, 1)
+	idx, err := parseIndex([]byte(data))
+	if err != nil || len(idx) != 1 || idx["gba"].Files["Pebble.gba"].Category != "puzzle" {
+		t.Fatal(idx, err)
+	}
+	if strings.Count(buf.String(), "\n") != 1 || !strings.HasSuffix(buf.String(), "Count 2, first \"alpha\"\n") {
+		t.Fatal(idx, err, buf.String())
+	}
+	for _, system := range []string{"snes", "nes"} {
+		if idx, err := parseIndex([]byte(strings.Replace(sample, `"gba"`, `"`+system+`"`, 1))); err != nil || len(idx[system].Files) != 1 {
+			t.Fatal(system, err)
+		}
+	}
+	if _, err := parseIndex([]byte(strings.Replace(data, `"files":{}`, `"files":{"bad":{}}`, 1))); err == nil {
+		t.Fatal("accepted damaged section")
 	}
 }

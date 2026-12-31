@@ -43,6 +43,10 @@ func (c Config) saveTree() string {
 	return "saves"
 }
 
+func (emu emulator) sortByConsole() bool {
+	return emu == gambatte || emu == Snes9xCore || emu == FCEUmmCore
+}
+
 func eventConfig(emu emulator) string {
 	settings := `auto_overrides_enable = "false"
 savefiles_in_content_dir = "false"
@@ -54,7 +58,7 @@ config_save_on_exit = "false"
 		settings += `sort_savefiles_enable = "true"
 sort_savestates_enable = "true"
 `
-		if emu != gambatte {
+		if !emu.sortByConsole() {
 			settings += `sort_savefiles_by_content_enable = "false"
 sort_savestates_by_content_enable = "false"
 `
@@ -89,7 +93,7 @@ func (c Config) checkEventTree(rom Game) error {
 }
 
 // The host sets only savefile_directory. RetroArch 1.22.2 defaults to core
-// sorting. Game Boy adds content sorting. DS and events set overrides.
+// sorting. Game Boy, SNES and NES add content sorting. DS and events set overrides.
 // Host settings reported on 2026-12-31.
 func (rom Game) SavePath(save string) string {
 	name := filepath.Base(string(rom))
@@ -104,6 +108,10 @@ func (rom Game) SavePath(save string) string {
 		dir = "mGBA"
 	case mupen:
 		dir = "Mupen64Plus-Next"
+	case Snes9xCore:
+		dir = "snes/Snes9x"
+	case FCEUmmCore:
+		dir = "nes/FCEUmm"
 	case gambatte:
 		dir = filepath.Join(filepath.Base(filepath.Dir(string(rom))), "Gambatte")
 	default:

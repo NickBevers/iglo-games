@@ -31,12 +31,13 @@ type Times struct{ Save, Latest, Manual, Auto time.Time }
 // Times reads without taking the writer lock.
 func (s *Store) Times(game, battery string, uid uint32, n64 bool) (Times, error) {
 	var result Times
-	if !validGame(game) || !fs.ValidPath(battery) || path.Dir(battery) == "." {
+	batteryDir := path.Dir(battery)
+	if !validGame(game) || !fs.ValidPath(battery) || batteryDir == "." {
 		return result, ErrInvalid
 	}
-	d, err := walkDirectory(s.root, path.Dir(battery), false, &uid)
+	d, err := walkDirectory(s.root, batteryDir, false, &uid)
 	if err == nil {
-		result.Save, err = batteryTime(d, path.Base(battery), uid, n64)
+		result.Save, err = batteryTime(d, path.Base(battery), uid, n64, path.Base(batteryDir) == "FCEUmm")
 		d.Close()
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

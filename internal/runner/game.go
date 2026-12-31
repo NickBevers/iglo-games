@@ -28,6 +28,21 @@ const (
 	dolphin  emulator = "dolphin-emu.AppImage"
 )
 
+const (
+	Snes9xCore = "snes9x_libretro.so"
+	FCEUmmCore = "fceumm_libretro.so"
+)
+
+func (g Game) CheckOptionalCore(dir string) error {
+	switch core := g.CoreFile(); core {
+	case Snes9xCore, FCEUmmCore:
+		if info, err := os.Lstat(filepath.Join(dir, core)); err != nil || !info.Mode().IsRegular() {
+			return ErrCore
+		}
+	}
+	return nil
+}
+
 func (g Game) emulator() emulator {
 	path, ok := strings.CutPrefix(string(g), "roms/")
 	system, name, found := strings.Cut(path, "/")
@@ -51,6 +66,10 @@ func (g Game) emulator() emulator {
 		return melonDS
 	case "n64.z64", "n64.v64", "n64.n64", "n64.bin":
 		return mupen
+	case "snes.sfc":
+		return Snes9xCore
+	case "nes.nes":
+		return FCEUmmCore
 	case "gc.rvz":
 		return dolphin
 	}

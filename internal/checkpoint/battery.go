@@ -10,7 +10,7 @@ import (
 	"github.com/NickBevers/iglo-games/internal/fileflags"
 )
 
-func batteryTime(dir *os.Root, name string, uid uint32, n64 bool) (time.Time, error) {
+func batteryTime(dir *os.Root, name string, uid uint32, n64, nes bool) (time.Time, error) {
 	var zero time.Time
 	// Atomic replacement can change the inode between Lstat and Open.
 	for range 4 {
@@ -25,7 +25,7 @@ func batteryTime(dir *os.Root, name string, uid uint32, n64 bool) (time.Time, er
 		if info.ModTime().After(time.Now().Add(24*time.Hour)) || !owned(info, uid, false) || info.Sys().(*syscall.Stat_t).Nlink > 1 {
 			return zero, ErrInvalid
 		}
-		changed, err := progress(f, info.Size(), n64)
+		changed, err := progress(f, info.Size(), n64, nes)
 		if err != nil || !changed {
 			return zero, err
 		}
@@ -34,10 +34,14 @@ func batteryTime(dir *os.Root, name string, uid uint32, n64 bool) (time.Time, er
 	return zero, ErrInvalid
 }
 
-func progress(r io.Reader, size int64, n64 bool) (bool, error) {
+func progress(r io.Reader, size int64, n64, nes bool) (bool, error) {
+	// NES boards can have small or irregular battery sizes.
+	if !n64 && !nes && (size < 512 || size&(size-1) != 0) {
+		return false, ErrInvalid
+	}
 	const pak = 32 << 10
 	const total = 2048 + 4*pak + 32768 + 131072
-	if n64 && size != total || !n64 && (size < 512 || size > 8<<20 || size&(size-1) != 0) {
+	if size <= 0 || size > 8<<20 || n64 && size != total {
 		return false, ErrInvalid
 	}
 	b, err := io.ReadAll(io.LimitReader(r, size+1))

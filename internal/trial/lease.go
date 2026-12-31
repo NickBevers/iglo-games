@@ -139,6 +139,9 @@ func (l *Lease) Prepare(device, request string, game runner.Game) (string, error
 	if !game.Valid(l.run.Library) {
 		return "", runner.ErrMissing
 	}
+	if err := game.CheckOptionalCore(filepath.Join(l.run.RunDir, "cores")); err != nil {
+		return "", err
+	}
 	l.game, l.request, l.id = game, request, rand.Text()
 	l.run.Prepared = l.now()
 	l.run.Expires = l.run.Prepared.Add(30 * time.Second)
