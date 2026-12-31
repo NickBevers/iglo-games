@@ -11,7 +11,7 @@ import (
 func TestCartridgeCatalog(t *testing.T) {
 	for _, tc := range []struct{ system, ext, label, core string }{
 		{"snes", ".SFC", "Super Nintendo", "snes9x_libretro.so"},
-		{"nes", ".nes", "Nintendo Entertainment System", "fceumm_libretro.so"},
+		{"nes", ".nes", "NES", "fceumm_libretro.so"},
 	} {
 		t.Run(tc.system, func(t *testing.T) {
 			root := libraryRoot(t)

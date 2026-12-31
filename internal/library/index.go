@@ -20,7 +20,7 @@ type Console struct{ ID, Label string }
 var Consoles = []Console{
 	{"gb", "Game Boy"}, {"gbc", "Game Boy Color"}, {"gba", "Game Boy Advance"},
 	{"nds", "Nintendo DS"}, {"n64", "Nintendo 64"}, {"gc", "GameCube"},
-	{"snes", "Super Nintendo"}, {"nes", "Nintendo Entertainment System"},
+	{"snes", "Super Nintendo"}, {"nes", "NES"},
 }
 
 const maxSize = 8 << 20
