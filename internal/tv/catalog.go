@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/NickBevers/iglo-games/internal/library"
 	"github.com/NickBevers/iglo-games/internal/runner"
 )
 
@@ -30,6 +31,7 @@ type game struct {
 	rom, cover, key, fullKey string
 }
 type Catalog struct {
+	library *library.Library
 	root    *os.Root
 	systems []system
 	games   []game
@@ -50,6 +52,11 @@ func coverKey(stem string) string {
 // Scan follows Iglo OS internal/agent/gaming.go at 08fe426f, checked 2026-12-21.
 // Keep the read only root open for as long as the snapshot is served.
 func Scan(root *os.Root) (*Catalog, error) {
+	return ScanWithIndex(root, "")
+}
+
+func ScanWithIndex(root *os.Root, indexPath string) (*Catalog, error) {
+	var roms []library.File
 	c := &Catalog{root: root, systems: []system{}, byID: map[string]game{}}
 	if info, err := root.Lstat("roms"); err != nil || !info.IsDir() {
 		return nil, errors.New("missing roms directory")
@@ -120,6 +127,7 @@ func Scan(root *os.Root) (*Catalog, error) {
 			}
 			if e.Type().IsRegular() {
 				g.rom = dir + "/" + name
+				roms = append(roms, library.File{System: s.ID, Name: name, ID: g.ID})
 			}
 			g.cover = find(stem)
 			if fallback := unique[coverKey(stem)]; g.cover == "" && fallback != "" {
@@ -140,6 +148,7 @@ func Scan(root *os.Root) (*Catalog, error) {
 	slices.SortFunc(c.games, func(a, b game) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.System, b.System), cmp.Compare(a.ID, b.ID))
 	})
+	c.library = library.Build(roms, library.Load(indexPath))
 	return c, nil
 }
 

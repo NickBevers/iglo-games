@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -25,6 +26,7 @@ type Service struct {
 	devices map[[32]byte]string
 	host    backend
 	mux     *http.ServeMux
+	pick    func(int) int
 }
 
 // New accepts a dedicated random bearer for each TV. No Wolf adapter is
@@ -42,6 +44,8 @@ func New(c *Catalog, tokens map[string]string) (*Service, error) {
 		s.devices[key] = device
 	}
 	s.Replace(c)
+	s.pick = rand.IntN
+	s.libraryRoutes()
 	s.mux.HandleFunc("GET "+base+"/systems", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"systems": s.catalog.Load().systems})
 	})
@@ -82,6 +86,10 @@ func (s *Service) games(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(q.Get("q")) > 512 || len(q.Get("system")) > 16 || len(q.Get("cursor")) > 64 {
 		fail(w, 400, "invalid_request")
+		return
+	}
+	if q.Has("grouped") || q.Has("category") {
+		s.grouped(w, r, q)
 		return
 	}
 	p, ok := s.catalog.Load().search(q.Get("system"), q.Get("q"), q.Get("cursor"))

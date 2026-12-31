@@ -17,6 +17,44 @@ iglo-games serves the TV API over HTTPS with an Iglo-OS CA trusted by the TV, ei
 
 Use base path `/api/gaming/tv/v1`. List systems with `GET /systems`, returning `{"systems":[{"id":"gba","label":"Game Boy Advance","count":24}]}`. Browse and search with `GET /games?system=gba&q=emerald&cursor=...`, returning `{"games":[{"id":"opaque","system_id":"gba","title":"Pokémon Emerald","has_cover":true}],"next_cursor":"opaque"}`. An omitted system searches across consoles and an omitted query browses. Sort consistently, bound result size and keep IDs stable across refresh. Fetch one cover with `GET /games/{id}/cover`. A missing cover returns 404.
 
+### Categories and versions
+
+Use the same bearer and an empty body for these GET requests.
+Without the new parameters, `/games` still lists individual files and accepts its existing cursors.
+The counts on `/systems` stay unchanged.
+
+* `GET /systems/gba/categories` returns `{"categories":[{"id":"all","label":"All games","count":1}]}`.
+  Counts are groups. All games excludes extras. Genres with fewer than seven games join a larger neighbour or Other games.
+  With fewer than two large genres, only All games and any Japan only or Extras row with at least seven games appear.
+* `GET /games?grouped=1&system=gba&category=all&q=pebble` returns one entry per matching group.
+  For example, `{"grouped":true,"games":[{"id":"file1","system_id":"gba","title":"Sky Pebble","full_title":"Sky Pebble (USA)","has_cover":false,"versions":2,"version":"USA","category":"other"}],"next_cursor":""}`.
+  A category requires a system. Without a category, browsing excludes extras and search includes them.
+  Search matches file names without extensions and alternative titles. Repeat all filters with the cursor for the next 48 games.
+  Restart on 400 `invalid_cursor` after a change to the grouping or query.
+* `GET /games/file1/versions` accepts any file ID in the group. It returns up to 100 versions.
+  Each entry has the usual file fields plus `version` and `default`.
+  The default comes first. Extras come last. Multiple discs count as one version.
+  Clients must not expect the requested file ID in the reply.
+  It may refer to a second disc or a version beyond the first 100.
+* `GET /random?system=gba&category=all` returns a grouped entry under `game`.
+  Omit both filters to choose across consoles. Only `category=extras` can pick an extra.
+
+Unknown filters return 400 `invalid_request`. Unknown path IDs return 404 `system_missing` or `game_missing`.
+An empty random selection returns 404 `game_missing`.
+The group uses the default file ID. Launch the chosen file ID to keep its saves and checkpoints separate.
+The service does not remember a version choice.
+
+The optional `-library-index` setting takes an absolute path to a [private index](scripts/library-index/README.md).
+It reloads on SIGHUP. Without a usable index the service groups equal titles within a console.
+It derives versions, Japan only and Extras from file names.
+Index version 1 uses `{"version":1,"systems":{"gba":{"files":{"Sky Pebble (USA).gba":{"g":"p1","t":"Sky Pebble","c":"puzzle","l":"USA","n":["Rock Cloud"]}}}}}`.
+Use the exact file name up to 255 bytes. Group keys, titles, version labels and alternative names allow 512 bytes each.
+Use nonblank UTF-8 strings without control characters.
+Category IDs are `platform`, `action`, `adventure`, `roleplaying`, `shooting`, `fighting`, `racing`, `sports`, `puzzle`, `strategy`, `other`, `japan` and `extras`.
+The `all` filter is reserved for browsing.
+
+### Launches
+
 Prepare a game with `POST /launches` and JSON `{"game_id":"opaque","request_id":"client-generated"}`. On success return `{"id":"launch-id","app":"Iglo game session"}`. Use `DELETE /launches/{id}` to release this device's unused request when launch fails or is cancelled. It must not kill a running game. Use stable non-secret error codes for offline host, busy session, missing game, unsupported console and missing core. A running session remains protected from a second writer.
 
 The host launcher resolves the game ID against the library and invokes a fixed emulator command with typed arguments. Design the claim and stream lifecycle against the pinned Wolf build. A prepared launch must be short-lived, idempotent on retry, tied to the paired TV and claimable only once. The existing app, saves and profile remain usable. Verify a clean launch and exit on Wolf before making the TV flow the default.
