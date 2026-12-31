@@ -16,11 +16,6 @@ type groupedGame struct {
 	Version  string `json:"version"`
 	Category string `json:"category"`
 }
-type versionGame struct {
-	game
-	Version string `json:"version"`
-	Default bool   `json:"default"`
-}
 
 func (c *Catalog) entry(g *library.Game) groupedGame {
 	v := g.Versions[0]
@@ -76,16 +71,12 @@ func (s *Service) grouped(w http.ResponseWriter, r *http.Request, params url.Val
 }
 
 func (s *Service) libraryRoutes() {
-	route := func(path string, handle func(http.ResponseWriter, *Catalog, string)) {
-		s.mux.HandleFunc("GET "+base+path, func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength != 0 || r.URL.RawQuery != "" {
-				fail(w, 400, "invalid_request")
-				return
-			}
-			handle(w, s.catalog.Load(), r.PathValue("id"))
-		})
-	}
-	route("/systems/{id}/categories", func(w http.ResponseWriter, c *Catalog, id string) {
+	s.mux.HandleFunc("GET "+base+"/systems/{id}/categories", func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 || r.URL.RawQuery != "" {
+			fail(w, 400, "invalid_request")
+			return
+		}
+		c, id := s.catalog.Load(), r.PathValue("id")
 		cats := c.library.Categories[id]
 		if cats == nil {
 			fail(w, 404, "system_missing")
@@ -93,18 +84,9 @@ func (s *Service) libraryRoutes() {
 		}
 		reply(w, 200, map[string]any{"categories": cats})
 	})
-	route("/games/{id}/versions", func(w http.ResponseWriter, c *Catalog, id string) {
-		g := c.library.ByFile[id]
-		if g == nil {
-			fail(w, 404, "game_missing")
-			return
-		}
-		versions := []versionGame{}
-		for i, v := range g.Versions[:min(100, len(g.Versions))] {
-			versions = append(versions, versionGame{c.byID[v.ID], v.Label, i == 0})
-		}
-		reply(w, 200, map[string]any{"versions": versions})
-	})
+	s.mux.HandleFunc("GET "+base+"/games/{id}/versions", s.version)
+	s.mux.HandleFunc("PUT "+base+"/games/{id}/version", s.version)
+	s.mux.HandleFunc("DELETE "+base+"/games/{id}/version", s.version)
 	s.mux.HandleFunc("GET "+base+"/random", s.random)
 }
 

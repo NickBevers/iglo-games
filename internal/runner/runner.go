@@ -174,7 +174,7 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		args := []string{"--config", cfg, "-L", core, file}
 		settings := c.retroArchOverrides(emu)
 		if emu == melonDS {
-			dsSettings, err := c.dsConfig(file)
+			dsSettings, err := c.dsConfig(rom)
 			if err != nil {
 				return err
 			}
@@ -185,7 +185,7 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		}
 		if c.Save == "event" {
 			settings += eventConfig(emu)
-			if err := c.checkEventTree(rom, emu); err != nil {
+			if err := c.checkEventTree(rom); err != nil {
 				return err
 			}
 		}

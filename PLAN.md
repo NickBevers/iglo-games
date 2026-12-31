@@ -42,7 +42,26 @@ The counts on `/systems` stay unchanged.
 Unknown filters return 400 `invalid_request`. Unknown path IDs return 404 `system_missing` or `game_missing`.
 An empty random selection returns 404 `game_missing`.
 The group uses the default file ID. Launch the chosen file ID to keep its saves and checkpoints separate.
-The service does not remember a version choice.
+The versions reply includes `start`, the file ID to offer first, and `saves`, either `known` or `unknown`.
+With known saves, each version can include `save_at`, `event_save_at` and `checkpoint_at`.
+Times use UTC as in `created_at`. The checkpoint time is the newest across both save types.
+Only the emulator’s own `.srm` in its configured folder counts as an in-game or event save.
+Ignore blank files and freshly formatted Nintendo 64 controller paks.
+A running game can have newer progress in memory.
+Use the newest in-game save, event save or manual checkpoint.
+If none exists, use the newest automatic checkpoint. Equal times keep list order.
+Undo checkpoints count as automatic. If no checkpoint exists, use the default.
+Groups cut to 100 versions have unknown saves. A time over a day ahead also makes saves unknown.
+If a read fails, the supervisor is old or the console lacks per-file saves, show that saves could not be read.
+In that case the reply omits all times and falls back to the default.
+
+A remembered choice takes priority in both cases. Its entry has `"chosen":true`.
+Use `PUT /games/file2/version` with a listed version ID to remember it for this TV.
+Use `DELETE /games/file2/version` to forget the group choice.
+Both take the same bearer and an empty body. Success returns 204.
+The supervisor keeps up to 256 chosen file IDs per device beside recent games, newest first.
+A choice follows the selected file through regrouping. Ignore it if that file leaves the list.
+Choosing a version changes no save. Launches, recent games, checkpoints and events still use the exact file ID.
 
 The optional `-library-index` setting takes an absolute path to a [private index](scripts/library-index/README.md).
 It reloads on SIGHUP. Without a usable index the service groups equal titles within a console.

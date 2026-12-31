@@ -97,7 +97,7 @@ func NewSupervisor(ctx context.Context, device string, seed trial.Run,
 	if err := savefile.Recover(seed.Profile); err != nil {
 		return nil, err
 	}
-	return &Supervisor{library: seed.Library, profile: seed.Profile, cores: seed.RunDir + "/cores", ctx: ctx, device: device, selectGame: selectGame, used: map[string]bool{},
+	return &Supervisor{profileUID: seed.UID, library: seed.Library, profile: seed.Profile, cores: seed.RunDir + "/cores", ctx: ctx, device: device, selectGame: selectGame, used: map[string]bool{},
 		provision: func(ctx context.Context, game runner.Game, auto bool) (generation, error) {
 			l, run, err := provision(ctx, game, auto)
 			if err != nil {

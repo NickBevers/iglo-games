@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/NickBevers/iglo-games/internal/broker"
 )
 
 func libraryRoot(t *testing.T, names ...string) *os.Root {
@@ -201,9 +203,13 @@ func TestVersionLimit(t *testing.T) {
 		names = append(names, fmt.Sprintf("Pebble (USA) (Rev %d).gba", i))
 	}
 	s := catalogService(t, libraryRoot(t, names...), "")
+	s.versions = &versionClient{data: broker.Versions{Times: make([]broker.SaveTimes, 100)}}
 	w := call(s, "GET", "/games/"+opaque("gba/"+names[0])+"/versions", tv1, "")
-	var page struct{ Versions []versionGame }
-	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Versions) != 100 || page.Versions[0].ID != opaque("gba/"+names[104]) {
+	var page struct {
+		Versions []versionGame
+		Saves    string
+	}
+	if json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Saves != "unknown" || len(page.Versions) != 100 || page.Versions[0].ID != opaque("gba/"+names[104]) {
 		t.Fatal(w.Code)
 	}
 }

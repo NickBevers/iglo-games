@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/NickBevers/iglo-games/internal/fileflags"
 )
 
 const Limit = 20
@@ -90,8 +92,8 @@ func location(dir, device string) (string, error) {
 	return filepath.Join(dir, hex.EncodeToString(key[:])+".json"), nil
 }
 
-func load(path string) ([]play, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func snapshot(path string, limit int64, choice bool) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|fileflags.NoAtime, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -100,12 +102,23 @@ func load(path string) ([]play, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || info.Mode() != 0600 || info.Size() > maxBytes || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if err != nil || info.Mode() != 0600 || info.Size() > limit || choice && info.Sys().(*syscall.Stat_t).Nlink > 1 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return nil, unavailable
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, unavailable
+	}
+	return data, nil
+}
+
+func load(path string) ([]play, error) {
+	data, err := snapshot(path, maxBytes, false)
+	if err != nil || data == nil {
+		return nil, err
+	}
 	var saved state
-	if err != nil || len(data) > maxBytes || json.Unmarshal(data, &saved) != nil || saved.Version != 1 || saved.Games == nil {
+	if json.Unmarshal(data, &saved) != nil || saved.Version != 1 || saved.Games == nil {
 		return nil, unavailable
 	}
 	// Preserve the most recent occurrence. Equal timestamps keep claim order.
@@ -183,12 +196,17 @@ func update(dir, device string, entry play) error {
 	} else if len(games) == len(current) {
 		return nil
 	}
+	return publish(path, state{Version: 1, Games: games})
+}
+
+func publish(path string, value any) error {
+	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".recent-")
 	if err != nil {
 		return unavailable
 	}
 	defer os.Remove(tmp.Name())
-	writeErr := json.NewEncoder(tmp).Encode(state{Version: 1, Games: games})
+	writeErr := json.NewEncoder(tmp).Encode(value)
 	if writeErr == nil {
 		writeErr = tmp.Sync()
 	}

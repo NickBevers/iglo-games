@@ -55,6 +55,7 @@ func NewBrokered(c *Catalog, tokens map[string]string, client LaunchBroker) (*Se
 	s.checkpointRoutes(client)
 	s.eventRoutes(client)
 	s.recentRoutes(client)
+	s.versions, _ = client.(versionBroker)
 	return s, nil
 }
 

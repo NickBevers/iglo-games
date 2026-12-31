@@ -45,12 +45,18 @@ func packet(conn *net.UnixConn, limit int) string {
 }
 
 func dispatch(ctx context.Context, host Handler, request string) string {
+	return dispatchRequest(ctx, host, request, false)
+}
+
+func dispatchRequest(ctx context.Context, host Handler, request string, busy bool) string {
 	fields := strings.Split(request, " ")
-	if ctx.Err() != nil || len(request) > maxPacket || len(fields) < 2 || !token.MatchString(fields[1]) {
+	if ctx.Err() != nil || len(request) > maxVersionPacket || len(fields) < 2 || !token.MatchString(fields[1]) {
 		return "invalid_request"
 	}
 	device := fields[1]
 	switch fields[0] {
+	case "versions", "choose", "forget":
+		return versionReply(host, fields[0], device, fields[2:], busy)
 	case "recent":
 		if len(fields) != 2 {
 			return "invalid_request"

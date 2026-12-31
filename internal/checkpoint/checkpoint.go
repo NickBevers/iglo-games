@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/NickBevers/iglo-games/internal/fileflags"
 )
 
 type Kind string
@@ -151,7 +153,15 @@ func decode(data []byte) (Entry, error) {
 }
 
 func read(dir *os.Root, id string) (Entry, error) {
-	f, info, err := checked(dir, id+".json", false)
+	return readEntry(dir, id, nil)
+}
+
+func readEntry(dir *os.Root, id string, uid *uint32) (Entry, error) {
+	flags := 0
+	if uid != nil {
+		flags = fileflags.NoAtime
+	}
+	f, info, err := checkedOpen(dir, id+".json", false, flags)
 	if errors.Is(err, os.ErrNotExist) {
 		return Entry{}, ErrMissing
 	}
@@ -160,7 +170,7 @@ func read(dir *os.Root, id string) (Entry, error) {
 	}
 	defer f.Close()
 	const limit = 4096
-	if info.Size() > limit {
+	if info.Size() > limit || uid != nil && !owned(info, *uid, false) {
 		return Entry{}, ErrInvalid
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
@@ -179,7 +189,7 @@ func read(dir *os.Root, id string) (Entry, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return Entry{}, ErrMissing
 	}
-	if err != nil || !state.Mode().IsRegular() || state.Size() < 0 || state.Size() > maxState {
+	if err != nil || !state.Mode().IsRegular() || state.Size() < 0 || state.Size() > maxState || uid != nil && (!owned(state, *uid, false) || state.Size() == 0) {
 		return Entry{}, ErrInvalid
 	}
 	return e, nil
@@ -188,7 +198,15 @@ func read(dir *os.Root, id string) (Entry, error) {
 const maxNames = 4096
 
 func scan(dir *os.Root) ([]Entry, []string, error) {
-	folder, err := dir.Open(".")
+	return scanEntries(dir, nil)
+}
+
+func scanEntries(dir *os.Root, uid *uint32) ([]Entry, []string, error) {
+	flags := 0
+	if uid != nil {
+		flags = fileflags.NoAtime
+	}
+	folder, err := dir.OpenFile(".", flags, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -204,12 +222,15 @@ func scan(dir *os.Root) ([]Entry, []string, error) {
 	for _, name := range names {
 		id, ok := strings.CutSuffix(name, ".json")
 		if !ok || !validID.MatchString(id) {
+			if uid != nil && !validCompanion(dir, name, *uid) {
+				return nil, nil, ErrInvalid
+			}
 			continue
 		}
-		e, err := read(dir, id)
+		e, err := readEntry(dir, id, uid)
 		if err == nil {
 			entries = append(entries, e)
-		} else if !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrMissing) {
+		} else if !errors.Is(err, ErrMissing) && (uid != nil || !errors.Is(err, ErrInvalid)) {
 			return nil, nil, err
 		}
 	}

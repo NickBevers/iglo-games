@@ -76,7 +76,7 @@ func TestRunGame(t *testing.T) {
 			if tc.core == "gambatte_libretro.so" {
 				config, err := os.ReadFile(c.Profile + "/override")
 				check(t, err)
-				if string(config) != gameBoyConfig {
+				if string(config) != gameBoyConfig || !strings.Contains(string(config), `sort_savefiles_by_content_enable = "true"`) {
 					t.Fatal("missing save separation")
 				}
 				lines := strings.Split(strings.TrimSpace(string(args)), "\n")
@@ -97,6 +97,19 @@ func TestRunGame(t *testing.T) {
 					t.Fatal("temporary override was missing or retained")
 				}
 				want = append(want, "--appendconfig", lines[6])
+			}
+			folder := map[emulator]string{
+				gambatte: filepath.Join(filepath.Base(filepath.Dir(path)), "Gambatte"),
+				mgba:     "mGBA",
+				mupen:    "Mupen64Plus-Next",
+				melonDS:  strings.ToLower(filepath.Ext(path)[1:]),
+			}[tc.rom.emulator()]
+			save := ""
+			if folder != "" {
+				save = filepath.Join("saves", folder, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))+".srm")
+			}
+			if got := tc.rom.SavePath(""); got != save {
+				t.Fatalf("save path %q, want %q", got, save)
 			}
 			if string(args) != strings.Join(want, "\n")+"\n" {
 				t.Fatalf("arguments %q", args)
@@ -255,6 +268,9 @@ func TestEventSavePaths(t *testing.T) {
 		addGame(t, c, rom)
 		name := filepath.Base(string(rom))
 		path := filepath.Join(dir, folder, strings.TrimSuffix(name, filepath.Ext(name))+".srm")
+		if filepath.Join(c.Profile, rom.SavePath("event")) != path {
+			t.Fatal(rom, path)
+		}
 		if folder != "nds" {
 			check(t, os.MkdirAll(filepath.Dir(path), 0700))
 			if c.RunGame(t.Context(), rom) == nil {
