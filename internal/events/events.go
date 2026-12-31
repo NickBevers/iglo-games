@@ -96,12 +96,32 @@ func IsTicket(id string) bool {
 	return false
 }
 
-var fixed = [...]Adapter{{
-	Info:    Info{"azure-flute", "Azure Flute", "Queue the Azure Flute Wonder Card in English Pokémon Platinum.", ""},
-	Collect: "Load your save in the game. Earlier checkpoints hold old data. Speak to the deliveryman in any Poké Mart.",
+const platinumCards = "Event Files/Released/Gen 4/Wondercards/ENG/"
+const mart = "Talk to the delivery man in a Poké Mart. Already there? Leave and return. "
+
+var platinumEvents = []Adapter{{
+	Info:    Info{"azure-flute", "Azure Flute", "Enter the Hall of Fame and get the National Pokédex to use it at Spear Pillar.", ""},
+	Collect: mart + "Play it one step up from the entrance.",
 	Asset:   "Community Packs/203 Azure Flute EUR (unofficial) (DPPt).nds",
 	Size:    pokemongift.AzureROMSize, Apply: pokemongift.ApplyAzureFlute,
 }, {
+	Info:    Info{"secret-key", "Secret Key", "Opens Rotom’s room in Eterna City’s Galactic building once Team Galactic leaves.", ""},
+	Collect: mart + "Then check the top left wall on 1F.",
+	Asset:   platinumCards + "017 Pt - Item Secret Key (NA) (ENG).wc4",
+	Size:    pokemongift.CardSize, Apply: pokemongift.ApplySecretKey,
+}, {
+	Info:    Info{"member-card", "Member Card", "Opens Canalave’s Harbor Inn after the Hall of Fame, National Dex and Lunar Wing.", ""},
+	Collect: mart + "Wake the boy in Canalave with a Lunar Wing.",
+	Asset:   platinumCards + "018 Pt - Item Member Card (ENG).wc4",
+	Size:    pokemongift.CardSize, Apply: pokemongift.ApplyMemberCard,
+}, {
+	Info:    Info{"oaks-letter", "Oak’s Letter", "Brings Professor Oak to Route 224 after the Hall of Fame and National Pokédex.", ""},
+	Collect: mart + "See Professor Oak at the stone tablet.",
+	Asset:   platinumCards + "020 Pt - Item Oak's Letter (ENG).wc4",
+	Size:    pokemongift.CardSize, Apply: pokemongift.ApplyOaksLetter,
+}}
+
+var fixed = [...]Adapter{{
 	Info:    Info{"aurora-ticket", "Aurora Ticket", "Queue the Aurora Ticket in English Pokémon Emerald.", "tickets"},
 	Collect: ticketCollect, Asset: cards + "E - Item AuroraTicket (ENG) (UK).wc3",
 	Size: emeraldgift.CardSize, Apply: emeraldgift.ApplyAurora, Warnings: emeraldgift.Warnings,
@@ -224,10 +244,10 @@ func Open(library, profile, id, rom string) Game {
 
 func (g Game) adapters(root *os.Root) []Adapter {
 	if emerald(root, g.rom) {
-		return registry[1:]
+		return registry
 	}
 	if platinum(root, g.rom) {
-		return registry[:1]
+		return platinumEvents
 	}
 	return nil
 }
@@ -321,7 +341,7 @@ func (g Game) asset(id string) (Adapter, []byte, error) {
 		}
 		return a, b, nil
 	}
-	for _, a := range registry[1:] {
+	for _, a := range registry {
 		if a.ID == id {
 			return Adapter{}, nil, fmt.Errorf("%w: %w", ErrMissing, emeraldgift.ErrROM)
 		}

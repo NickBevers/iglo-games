@@ -74,10 +74,12 @@ func TestEventRoutes(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	check("GET", list, "", 200, `{"events":[],"event_save":true}`)
-	check("POST", preview, "{}", 200, `{"digest":"`+sum+`","title":"Gift","changes":["Copy."],"collect":"Shop."}`)
-	check("POST", apply, payload, 200, `{"collect":"Shop.","backup_id":"abc"}`)
-	if b.q.Game != game || b.q.ID != "azure-flute" || b.q.Digest != sum || b.device != "one" {
-		t.Fatal(b.q)
+	for _, id := range []string{"azure-flute", "secret-key", "member-card", "oaks-letter"} {
+		check("POST", list+"/"+id+"/preview", "{}", 200, `{"digest":"`+sum+`","title":"Gift","changes":["Copy."],"collect":"Shop."}`)
+		check("POST", list+"/"+id+"/apply", payload, 200, `{"collect":"Shop.","backup_id":"abc"}`)
+		if b.q.Game != game || b.q.ID != id || b.q.Digest != sum || b.device != "one" {
+			t.Fatal(b.q)
+		}
 	}
 	check("GET", backups, "", 200, `{"backups":[]}`)
 	check("POST", restore, "", 204, "")
@@ -92,7 +94,7 @@ func TestEventRoutes(t *testing.T) {
 		err    error
 		status int
 	}{
-		{runner.ErrBusy, 409}, {events.ErrPC, 409}, {events.ErrPocket, 409}, {events.ErrWaiting, 409}, {events.ErrNormal, 409}, {pokemongift.ErrApplied, 409}, {savefile.ErrChanged, 409}, {savefile.ErrMissing, 404}, {events.ErrMissing, 404}, {savefile.ErrBackup, 404}, {runner.ErrMissing, 404}, {savefile.ErrUnsupported, 422}, {pokemongift.ErrUnsupported, 422}, {events.ErrUnavailable, 422}, {runner.ErrHost, 503},
+		{runner.ErrBusy, 409}, {events.ErrPC, 409}, {events.ErrPocket, 409}, {events.ErrWaiting, 409}, {events.ErrNormal, 409}, {pokemongift.ErrSlotsFull, 409}, {pokemongift.ErrApplied, 409}, {savefile.ErrChanged, 409}, {savefile.ErrMissing, 404}, {events.ErrMissing, 404}, {savefile.ErrBackup, 404}, {runner.ErrMissing, 404}, {savefile.ErrUnsupported, 422}, {pokemongift.ErrUnsupported, 422}, {events.ErrUnavailable, 422}, {runner.ErrHost, 503},
 	} {
 		b.err = tc.err
 		check("POST", preview, "", tc.status, `{"error":"`+tc.err.Error()+`"}`)
