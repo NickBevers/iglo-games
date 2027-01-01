@@ -17,10 +17,18 @@ import (
 
 type Console struct{ ID, Label string }
 
+// Consoles are in the order of their first release. The TV shows them like this.
 var Consoles = []Console{
-	{"gb", "Game Boy"}, {"gbc", "Game Boy Color"}, {"gba", "Game Boy Advance"},
-	{"nds", "Nintendo DS"}, {"3ds", "Nintendo 3DS"}, {"n64", "Nintendo 64"}, {"gc", "GameCube"},
-	{"snes", "Super Nintendo"}, {"nes", "NES"}, {"fds", "Famicom Disk System"},
+	{"nes", "NES"},                 // 1983, as the Famicom
+	{"fds", "Famicom Disk System"}, // 1986
+	{"gb", "Game Boy"},             // 1989
+	{"snes", "Super Nintendo"},     // 1990, as the Super Famicom
+	{"n64", "Nintendo 64"},         // 1996
+	{"gbc", "Game Boy Color"},      // 1998
+	{"gba", "Game Boy Advance"},    // March 2001
+	{"gc", "GameCube"},             // September 2001
+	{"nds", "Nintendo DS"},         // 2004
+	{"3ds", "Nintendo 3DS"},        // 2011
 }
 
 const maxSize = 8 << 20
