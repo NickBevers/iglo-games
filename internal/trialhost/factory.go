@@ -124,8 +124,9 @@ func validProfile(path string, uid uint32) bool {
 	return err == nil && st.IsDir() && st.Sys().(*syscall.Stat_t).Uid == uid && st.Mode().Perm()&0022 == 0
 }
 
-func (f factory) stage(run string) (trial.Run, error) {
+func (f factory) stage(run string, fds bool) (trial.Run, error) {
 	r := f.seed
+	r.Runtime = append([]trial.Bind(nil), r.Runtime...)
 	seed := r.RunDir
 	fail := func() (trial.Run, error) { return trial.Run{}, runner.ErrHost }
 	if !validProfile(r.Profile, r.UID) || os.Mkdir(run, 0700) != nil || os.Mkdir(run+"/wolf", 0700) != nil || os.Mkdir(run+"/cfg", 0700) != nil || os.Mkdir(run+"/cores", 0755) != nil || os.Chmod(run+"/cores", 0755) != nil {
@@ -170,6 +171,12 @@ func (f factory) stage(run string) (trial.Run, error) {
 			if err != nil {
 				return fail()
 			}
+			if fds {
+				out, err = mountFDS(out, &r)
+				if err != nil {
+					return fail()
+				}
+			}
 			data = []byte(out)
 		}
 		if os.WriteFile(run+"/cfg/"+name, data, 0600) != nil {
@@ -177,7 +184,6 @@ func (f factory) stage(run string) (trial.Run, error) {
 		}
 	}
 	r.RunDir = run
-	r.Runtime = append([]trial.Bind(nil), r.Runtime...)
 	for i, b := range r.Runtime {
 		if b.Source == seed+"/cores" || b.Source == seed+"/retroarch.cfg" || f.direct && (b.Source == seed+"/runtime/pulse-socket" || b.Source == seed+"/runtime/wayland-1") {
 			r.Runtime[i].Source = run + strings.TrimPrefix(b.Source, seed)
@@ -214,7 +220,7 @@ func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool)
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
-	r, err := f.stage(filepath.Dir(f.seed.RunDir) + "/" + hex.EncodeToString(nonce[:]))
+	r, err := f.stage(filepath.Dir(f.seed.RunDir)+"/"+hex.EncodeToString(nonce[:]), game.IsFDS())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -240,4 +246,43 @@ func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool)
 		l.Cleanup = func(runnerID string) error { return reap(f.seed.RunDir, r.RunDir, w.ContainerID, runnerID) }
 	}
 	return l, func(ctx context.Context) error { return w.Supervise(ctx, l) }, nil
+}
+
+// canMountFDS looks before a session is reserved. A failure after that stops
+// the supervisor for every console.
+func canMountFDS(seed, library string) bool {
+	data, err := os.ReadFile(seed + "/state/cfg/config.toml")
+	if err != nil {
+		return false
+	}
+	_, err = mountFDS(string(data), &trial.Run{Library: library})
+	return err == nil
+}
+
+// Wolf facb8e0, lab/wolf-app.toml, checked 2027-01-01. The ROM bind
+// excludes bios. Keep the extra read only bind in the exact inspection list.
+func mountFDS(config string, r *trial.Run) (string, error) {
+	bind := r.FDSBind()
+	for _, b := range r.Runtime {
+		if b.Destination == bind.Destination {
+			if b != bind {
+				return "", runner.ErrHost
+			}
+			return config, nil
+		}
+	}
+	roms := r.Library + "/roms:/library/roms:ro"
+	if strings.Count(config, roms) != 1 {
+		return "", runner.ErrHost
+	}
+
+	for _, quote := range []string{`"`, "'"} {
+		entry := quote + roms + quote
+		if strings.Contains(config, entry) {
+			bios := quote + bind.Source + ":" + bind.Destination + ":ro" + quote
+			r.Runtime = append(r.Runtime, bind)
+			return strings.Replace(config, entry, entry+", "+bios, 1), nil
+		}
+	}
+	return "", runner.ErrHost
 }

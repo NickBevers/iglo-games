@@ -41,11 +41,14 @@ func (c Config) supportsCheckpoints(ctx context.Context, binary string) bool {
 	return err == nil && bytes.Contains(output, []byte("\nIglo checkpoint stdin v1\n"))
 }
 
-func (c Config) retroArchOverrides(emu emulator) string {
+func (c Config) retroArchOverrides(rom Game) string {
 	var settings string
-	if emu.sortByConsole() {
+	if rom.emulator().sortByConsole() {
 		// Different systems can use the same content basename.
 		settings = gameBoyConfig
+	}
+	if rom.IsFDS() {
+		settings += fdsConfig(c.Library)
 	}
 	if c.AutoSave {
 		settings += checkpointOverrides
@@ -65,6 +68,7 @@ type Session struct {
 	output replies
 	timing sessionTiming
 
+	disk                         *checkpoint.DiskImage
 	store                        *checkpoint.Store
 	root                         *os.Root
 	game, core, stem, slot, tree string
@@ -94,7 +98,7 @@ func (c Config) newSession(rom Game, core string) (*Session, error) {
 		return nil, err
 	}
 	name := filepath.Base(string(rom))
-	s := &Session{tree: c.saveTree(), store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
+	s := &Session{disk: rom.DiskImage(c.Library), tree: c.saveTree(), store: store, root: root, game: game, core: version, stem: strings.TrimSuffix(name, filepath.Ext(name)),
 		jobs: make(chan func()), logged: make(map[string]bool), timing: c.timing}
 	switch rom.emulator() {
 	case Snes9xCore, FCEUmmCore:

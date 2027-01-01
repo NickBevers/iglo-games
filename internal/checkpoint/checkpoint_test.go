@@ -349,7 +349,7 @@ func TestUndoRetention(t *testing.T) {
 func TestUndoCountsAsAutomatic(t *testing.T) {
 	s := setup(t)
 	add(t, s, Undo, start)
-	times, err := s.Times(game, "saves/Orb.srm", uint32(os.Getuid()), false)
+	times, err := s.Times(game, "saves/Orb.srm", uint32(os.Getuid()), false, nil)
 	must(t, err)
 	if times.Auto != start || !times.Manual.IsZero() {
 		t.Fatal(times)

@@ -35,7 +35,7 @@ func (s *Session) candidates(ctx context.Context, name string) (map[string]os.Fi
 			return err
 		}
 		if d.IsDir() {
-			if path == s.tree+"/snes" || path == s.tree+"/nes" || strings.Count(path, "/") >= 3 {
+			if path == s.tree+"/snes" || path == s.tree+"/nes" || path == s.tree+"/fds" || strings.Count(path, "/") >= 3 {
 				return fs.SkipDir
 			}
 			return nil
@@ -271,6 +271,9 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 		}
 		emptyFile = nil
 		equal, err := s.copyBattery(ctx, path, tmp, newest)
+		if err == errUnchangedDisk {
+			return nil
+		}
 		if errors.Is(err, ErrBusy) || errors.Is(err, os.ErrNotExist) {
 			s.root.Remove(tmp)
 			continue
@@ -316,6 +319,8 @@ func (s *Session) backup(ctx context.Context, dir, path string) error {
 	return ErrBusy
 }
 
+var errUnchangedDisk = errors.New("unchanged disk")
+
 // RetroArch truncates the live file before writing changed battery memory.
 func (s *Session) copyBattery(ctx context.Context, path, tmp, newest string) (bool, error) {
 	const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
@@ -330,6 +335,19 @@ func (s *Session) copyBattery(ctx context.Context, path, tmp, newest string) (bo
 	}
 	if before.Size() == 0 {
 		return false, ErrBusy
+	}
+	if s.disk != nil {
+		changed, err := s.disk.Changed(src, before.Size())
+		after, statErr := s.root.Lstat(path)
+		if statErr != nil || !unchanged(before, after) {
+			return false, ErrBusy
+		}
+		if err != nil {
+			return false, err
+		}
+		if !changed {
+			return false, errUnchangedDisk
+		}
 	}
 	if err := s.store.CheckSpace(s.stateSize + before.Size()); err != nil {
 		return false, err

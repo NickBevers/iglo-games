@@ -48,7 +48,7 @@ func TestOnlyPublicErrorsCrossTheSocket(t *testing.T) {
 		err  error
 		want string
 	}{
-		{runner.ErrBusy, "session_busy"}, {runner.ErrCore, "core_missing"}, {runner.ErrMissing, "game_missing"},
+		{runner.ErrBusy, "session_busy"}, {runner.ErrBIOS, "fds_bios_missing_or_invalid"}, {runner.ErrCore, "core_missing"}, {runner.ErrMissing, "game_missing"},
 		{runner.ErrHost, "host_offline"}, {errors.New("private path"), "host_offline"}, {nil, "host_offline"},
 	} {
 		h := fakeHost{prepare: func(context.Context, string, string, string, bool) (string, error) {

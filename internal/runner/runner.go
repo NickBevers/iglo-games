@@ -95,7 +95,7 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	if !hostPath(c.Library) || !hostPath(c.Profile) || strings.Contains(c.Profile, "|") {
 		return ErrHost
 	}
-	if c.Save != "" && (c.Save != "event" || emu == dolphin || strings.ContainsAny(c.Profile, "\\\"")) {
+	if c.Save != "" && (c.Save != "event" || emu == dolphin || rom.IsFDS() || strings.ContainsAny(c.Profile, "\\\"")) {
 		return ErrHost
 	}
 	if c.Checkpoint != "" && (!c.AutoSave || emu == dolphin) {
@@ -144,6 +144,9 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		if !regular(core) {
 			return ErrCore
 		}
+		if err := rom.CheckBIOS(c.Library); err != nil {
+			return err
+		}
 		if c.AutoSave {
 			patched := c.CheckpointRetroArch
 			if patched == "" {
@@ -172,7 +175,7 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 			}
 		}
 		args := []string{"--config", cfg, "-L", core, file}
-		settings := c.retroArchOverrides(emu)
+		settings := c.retroArchOverrides(rom)
 		if emu == melonDS {
 			dsSettings, err := c.dsConfig(rom)
 			if err != nil {

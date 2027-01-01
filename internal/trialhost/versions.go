@@ -62,12 +62,16 @@ func (s *Supervisor) Versions(device string, ids []string) (broker.Versions, err
 			return v, nil
 		}
 		system = path.Dir(string(g))
+		disk := g.DiskImage(s.library)
 		for _, variant := range []string{"", "event"} {
+			if disk != nil && variant == "event" {
+				continue
+			}
 			id, err := checkpoint.SaveID(string(g), variant)
 			if err != nil {
 				return v, nil
 			}
-			t, err := store.Times(id, g.SavePath(variant), s.profileUID, system == "roms/n64")
+			t, err := store.Times(id, g.SavePath(variant), s.profileUID, system == "roms/n64", disk)
 			if err != nil {
 				return v, nil
 			}

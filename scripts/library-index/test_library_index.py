@@ -18,7 +18,7 @@ class LibraryTest(unittest.TestCase):
             output.write_text('old')
             names.write_text('gba/Sky Pebble (USA).gba\ngba/Blue Stone (Japan).gba\n'
                              'gba/Sky Pebble (Beta).gba\ngba/Wind Tunnel (Sample).gba\n'
-                             'gba/Mist Path (Japan).gba\nfds/Ignored.fds\n')
+                             'gba/Mist Path (Japan).gba\nother/Ignored.bin\n')
             (folder / 'db').mkdir()
             (folder / 'db/genre.gba').write_text(
                 '\ngame (\n comment "Sky Pebble (USA)"\n genre "Puzzle"\n)\n')
@@ -99,6 +99,19 @@ class LibraryTest(unittest.TestCase):
             files = json.loads(output.read_bytes())['systems']['gba']['files']
             self.assertEqual({f['t'] for f in files.values()}, {'The X'})
 
+    def test_console_of_one_country(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            names = folder / 'names.txt'
+            output = folder / 'index.json'
+            names.write_text('fds/X (Japan).fds\nfds/Y (Japan) (Developer Card).fds\nfds/Z Dev Disk Lot - 1 (Japan).fds\nnes/X (Japan).nes\n')
+            build(folder, names, output)
+            systems = json.loads(output.read_bytes())['systems']
+            self.assertEqual({n: f['c'] for n, f in systems['fds']['files'].items()},
+                             {'X (Japan).fds': 'other', 'Y (Japan) (Developer Card).fds': 'extras',
+                              'Z Dev Disk Lot - 1 (Japan).fds': 'extras'})
+            self.assertEqual(systems['nes']['files']['X (Japan).nes']['c'], 'japan')
+
     def test_failures(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -108,7 +121,7 @@ class LibraryTest(unittest.TestCase):
             for data, message in [
                 (None, 'Cannot read input or write output.'),
                 ('', 'Empty names file.'),
-                ('fds/X.fds', 'No files to index.'),
+                ('xyz/X.fds', 'No files to index.'),
                 ('gba/X\u202e.gba', 'Invalid index input.'),
                 ('Sky Pebble', 'Invalid index input.'),
             ]:

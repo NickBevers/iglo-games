@@ -46,7 +46,7 @@ type variantControls interface {
 }
 
 var publicErrors = []error{
-	runner.ErrMissing, runner.ErrCore, runner.ErrBusy, trial.ErrLaunch, trial.ErrUnavailable, trial.ErrRequest,
+	runner.ErrMissing, runner.ErrCore, runner.ErrBIOS, runner.ErrBusy, trial.ErrLaunch, trial.ErrUnavailable, trial.ErrRequest,
 	checkpoint.ErrMissing, checkpoint.ErrCore, checkpoint.ErrSpace, checkpoint.ErrLimit, checkpoint.ErrName,
 	events.ErrMissing, events.ErrUnavailable, events.ErrPC, events.ErrPocket, events.ErrWaiting, events.ErrNormal, pokemongift.ErrApplied, pokemongift.ErrSlotsFull, pokemongift.ErrUnsupported,
 	savefile.ErrMissing, savefile.ErrBackup, savefile.ErrChanged, savefile.ErrUnsupported,

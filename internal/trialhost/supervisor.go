@@ -5,10 +5,12 @@ package trialhost
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/savefile"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
@@ -66,8 +68,17 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if err != nil {
 		return "", err
 	}
+	if save != "" && game.IsFDS() {
+		return "", savefile.ErrMissing
+	}
 	if err := game.CheckOptionalCore(s.cores); err != nil {
 		return "", err
+	}
+	if err := game.CheckBIOS(s.library); err != nil {
+		return "", err
+	}
+	if game.IsFDS() && !canMountFDS(filepath.Dir(s.cores), s.library) {
+		return "", runner.ErrBIOS
 	}
 	if autoSave && game.CoreFile() == "" {
 		return "", trial.ErrUnavailable

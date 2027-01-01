@@ -34,7 +34,7 @@ go vet ./...
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...
 ```
 
-## SNES and NES on the direct host
+## SNES, NES and Famicom Disk System on the direct host
 
 Stop all games. Replace the catalog, the supervisor and the seed's `iglo-games-gba` together. See [Deployment](docs/checkpoints.md#deployment). Only then install the new library index.
 
@@ -44,6 +44,13 @@ Use the private seed at `/var/lib/iglo-direct/<seed>`. Install each Linux libret
 | --- | --- | --- | --- | --- |
 | SNES | `roms/snes/` with `.sfc` | `cores/snes9x_libretro.so` | `libretro/snes9x` at `af870e0e46e02c64818d02db221040cc06d4aafc` | Snes9x. No commercial use. |
 | NES | `roms/nes/` with `.nes` | `cores/fceumm_libretro.so` | `libretro/libretro-fceumm` at `dac51b8e48afffb0532190972b94e4a5aea7d6f1` | GPL version 2 or later |
+| Famicom Disk System | `roms/fds/` with `.fds` | `cores/fceumm_libretro.so` | Same build as NES | GPL version 2 or later |
+
+Keep `bios/fds/disksys.rom` in the library as a regular file that everyone can read, in folders that everyone can open. It must contain 8192 bytes with MD5 `ca30b50f880eb660a320674ed365ef7a`. A missing or invalid BIOS returns HTTP 422 with `fds_bios_missing_or_invalid` before reservation. For FDS the supervisor adds a read only bind of `/data/games/bios/fds` beside the ROM bind. RetroArch uses `/library/bios/fds` as its system directory. The runner makes no BIOS copy.
+
+FDS uses `saves/fds/FCEUmm/<name>.srm` and supports checkpoints. Event saves are unavailable. FCEUmm writes the full disk without its optional 16 byte header. An identical image has no save time and produces no battery backup. Keep the original file stable. Checkpoints store the disk as its difference from that file, so replacing it also breaks older checkpoints.
+
+The catalog page itself reads no disks. For each version with a battery file, the times lookup reads up to 16 bytes plus twice the disk payload, stopping at the first difference. Eight sides of 65500 bytes cost at most 1,048,016 bytes per file, about 48 MiB for 48 files or 100 MiB for a full 100 version request. Missing batteries require no disk image reads.
 
 Record the SHA256 of each installed file. Checkpoints require the same binary hash. For checkpoints, pause and the menu, keep the [patched RetroArch](scripts/direct/retroarch/README.md) at `cores/retroarch` and enable checkpoints at launch.
 
@@ -51,6 +58,7 @@ Change remaps only when no game is running. RetroArch writes the active remap on
 
 * Put `Snes9x.rmp` at `Snes9x/Snes9x.rmp`. The bottom, right, left and top buttons give B, A, Y and X.
 * Put `nes.rmp` at `FCEUmm/nes.rmp`. Bottom gives A. Left and right give B.
+* Put `fds.rmp` at `FCEUmm/fds.rmp`. The face buttons match NES. Press R2 to eject, L2 to select the next side and R2 to insert. Keep this remap installed to prevent accidental disk changes with the shoulders.
 
 The owner can switch to letter layout by removing the NES remap and replacing the SNES remap with these two lines. Leave the shared pad file alone.
 

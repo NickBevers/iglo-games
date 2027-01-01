@@ -2,6 +2,7 @@ package checkpoint
 
 import (
 	"bytes"
+	"os"
 	"testing"
 )
 
@@ -52,5 +53,45 @@ func TestMupenProgress(t *testing.T) {
 			t.Fatal(offset, err)
 		}
 		b[offset] ^= 1
+	}
+}
+
+func TestDiskImage(t *testing.T) {
+	const side = 65500
+	d := DiskImage{t.TempDir(), "Reed.FDS"}
+	for _, tc := range []struct {
+		header               bool
+		count, length, sides int
+	}{
+		{false, 0, 2 * side, 2}, {true, 2, 2 * side, 2}, {true, 0, side, 1}, {true, 9, 9 * side, 8}, {true, 2, side + 20, 2}, {false, 0, side + 5, 1},
+	} {
+		payload := bytes.Repeat([]byte{0x52}, tc.length)
+		copy(payload[1:], "*NINTENDO-HVC*")
+		file := payload
+		if tc.header {
+			h := make([]byte, 16)
+			copy(h, "FDS\x1a")
+			h[4] = byte(tc.count)
+			file = append(h, payload...)
+		}
+		must(t, os.WriteFile(d.Library+"/"+d.ROM, file, 0600))
+		save := make([]byte, tc.sides*side)
+		copy(save, payload)
+		size := int64(len(save))
+		if changed, err := d.Changed(bytes.NewReader(save), size); err != nil || changed {
+			t.Fatal(tc, changed, err)
+		}
+		save[len(save)-1]++
+		if changed, err := d.Changed(bytes.NewReader(save), size); err != nil || !changed {
+			t.Fatal(tc, changed, err)
+		}
+		for _, bad := range []int64{size - 1, size + side} {
+			if _, err := d.Changed(bytes.NewReader(save), bad); err != ErrInvalid {
+				t.Fatal(tc, bad, err)
+			}
+		}
+	}
+	if _, err := SaveID("roms/fds/Reed.fds", "event"); err == nil {
+		t.Fatal("event checkpoint")
 	}
 }

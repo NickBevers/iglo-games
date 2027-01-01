@@ -59,7 +59,8 @@ claim socket and fresh runner name. The supervisor resolves only IDs
 from its own scan of `/data/games`. The runner receives read only
 `/data/games/roms`, trusted programs, explicit input and graphics
 devices, a private display and audio socket, and the one writable
-profile. It has no network or Docker access. Sway supplies the current
+profile. Famicom Disk System also receives a read only bind of
+`/data/games/bios/fds` at `/library/bios/fds`. It has no network or Docker access. Sway supplies the current
 Xwayland display. GameCube uses the pinned Dolphin AppImage with OpenGL
 and 256 MiB of shared memory. RetroArch disables automatic state loading.
 Normal in-game saves and manual states remain in the profile.

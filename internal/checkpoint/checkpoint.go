@@ -63,6 +63,9 @@ func SaveID(rom, save string) (string, error) {
 	case "":
 		return GameID(rom)
 	case "event":
+		if strings.HasPrefix(rom, "roms/fds/") {
+			return "", ErrInvalid
+		}
 		return GameID(rom + "#event")
 	default:
 		return "", ErrInvalid

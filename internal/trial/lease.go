@@ -142,6 +142,12 @@ func (l *Lease) Prepare(device, request string, game runner.Game) (string, error
 	if err := game.CheckOptionalCore(filepath.Join(l.run.RunDir, "cores")); err != nil {
 		return "", err
 	}
+	if err := game.CheckBIOS(l.run.Library); err != nil {
+		return "", err
+	}
+	if game.IsFDS() && (l.Save != "" || !slices.Contains(l.run.Runtime, l.run.FDSBind())) {
+		return "", runner.ErrHost
+	}
 	l.game, l.request, l.id = game, request, rand.Text()
 	l.run.Prepared = l.now()
 	l.run.Expires = l.run.Prepared.Add(30 * time.Second)

@@ -93,8 +93,9 @@ func (c Config) checkEventTree(rom Game) error {
 }
 
 // The host sets only savefile_directory. RetroArch 1.22.2 defaults to core
-// sorting. Game Boy, SNES and NES add content sorting. DS and events set overrides.
-// Host settings reported on 2026-12-31.
+// sorting. Game Boy, SNES, NES and FDS add content sorting. DS and events set overrides.
+// Host settings reported on 2026-12-31. Content then core order checked
+// in RetroArch 1.22.2 runloop.c on 2027-01-01.
 func (rom Game) SavePath(save string) string {
 	name := filepath.Base(string(rom))
 	var dir string
@@ -111,7 +112,10 @@ func (rom Game) SavePath(save string) string {
 	case Snes9xCore:
 		dir = "snes/Snes9x"
 	case FCEUmmCore:
-		dir = "nes/FCEUmm"
+		if rom.IsFDS() && save == "event" {
+			return ""
+		}
+		dir = filepath.Join(filepath.Base(filepath.Dir(string(rom))), "FCEUmm")
 	case gambatte:
 		dir = filepath.Join(filepath.Base(filepath.Dir(string(rom))), "Gambatte")
 	default:

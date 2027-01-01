@@ -11,6 +11,7 @@ import (
 func TestCartridgeCatalog(t *testing.T) {
 	for _, tc := range []struct{ system, ext, label, core string }{
 		{"snes", ".SFC", "Super Nintendo", "snes9x_libretro.so"},
+		{"fds", ".FDS", "Famicom Disk System", "fceumm_libretro.so"},
 		{"nes", ".nes", "NES", "fceumm_libretro.so"},
 	} {
 		t.Run(tc.system, func(t *testing.T) {
@@ -20,7 +21,11 @@ func TestCartridgeCatalog(t *testing.T) {
 				t.Fatal(err)
 			}
 			name := "Quartz Moon (Rev 2)" + tc.ext
-			for _, f := range []string{name, "Bad#" + tc.ext, ".Hidden" + tc.ext, "Other.zip", "Other.7z", "Other.fds", "Other.smc", "Other" + tc.ext + ".zip"} {
+			wrong := "Other.fds"
+			if tc.system == "fds" {
+				wrong = "Other.nes"
+			}
+			for _, f := range []string{name, "Bad#" + tc.ext, ".Hidden" + tc.ext, "Other.zip", "Other.7z", wrong, "Other.smc", "Other" + tc.ext + ".zip"} {
 				if err := os.WriteFile(root.Name()+"/"+dir+f, nil, 0600); err != nil {
 					t.Fatal(err)
 				}

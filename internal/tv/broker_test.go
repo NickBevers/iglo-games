@@ -81,7 +81,7 @@ func TestBrokeredTV(t *testing.T) {
 		code   string
 	}{
 		{runner.ErrBusy, 409, "session_busy"}, {runner.ErrMissing, 404, "game_missing"},
-		{runner.ErrCore, 422, "core_missing"}, {errors.New("private details"), 503, "host_offline"},
+		{runner.ErrBIOS, 422, "fds_bios_missing_or_invalid"}, {runner.ErrCore, 422, "core_missing"}, {errors.New("private details"), 503, "host_offline"},
 	} {
 		b.err = tc.err
 		w := call(s, "POST", "/launches", tv1, body)

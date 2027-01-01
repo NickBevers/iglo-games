@@ -15,6 +15,19 @@ Y to A. It leaves GB, GBC and GBA alone.
 For SNES, copy `Snes9x.rmp` to `config/remaps/Snes9x/`.
 For NES, copy `nes.rmp` to `config/remaps/FCEUmm/`.
 
+For Famicom Disk System, copy `fds.rmp` to `config/remaps/FCEUmm/`.
+RetroArch 1.22.2 uses the parent directory name `fds`. A game remap
+takes priority, so check for conflicting files. Bottom gives A, left
+and right give B. Press R2 to eject, L2 to advance one side and R2 to
+insert. The shoulders send no game input.
+
+Checked on 2027-01-01 against RetroArch 1.22.2 `configuration.c` and
+`input/input_driver.c` and FCEUmm `dac51b8e48af` in `libretro.c`.
+The trigger axes replace their original inputs with RetroPad L and R
+(10 and 11). The core receives no L2 for palette switching or R2 for
+coin insertion. Select and Start still exit. Holding Select and then
+pressing the right shoulder still opens the project menu.
+
 Copy the two INI files into the private `.config/dolphin-emu/`
 directory. The controller and the hotkey reader both select the
 Wolf evdev pad. Plus and Minus together send Stop. For unattended
