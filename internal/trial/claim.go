@@ -94,6 +94,9 @@ func (l *Listener) handoff(ctx context.Context, library string, autoSave bool, a
 	if !ok || !rom.Valid(library) || len(rom) > maxSelection || strings.ContainsAny(string(rom), "\r\n") || ctx.Err() != nil {
 		return runner.ErrHost
 	}
+	if rom.CoreFile() == runner.AzaharCore && (autoSave || lease != nil && (lease.Save != "" || lease.Checkpoint != "")) {
+		return runner.ErrHost
+	}
 	line := string(rom) + "\n"
 	if lease != nil && lease.Save != "" {
 		if lease.Save != "event" {
@@ -206,6 +209,9 @@ func (c *Control) head(library string, save *string) (runner.Game, string, bool,
 		return "", "", false, false
 	}
 	option, err := c.line()
+	if game.CoreFile() == runner.AzaharCore && err == nil {
+		return "", "", false, false
+	}
 	if err == nil && option == "save=event\n" {
 		*save = "event"
 		option, err = c.line()

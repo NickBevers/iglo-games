@@ -19,7 +19,7 @@ type Console struct{ ID, Label string }
 
 var Consoles = []Console{
 	{"gb", "Game Boy"}, {"gbc", "Game Boy Color"}, {"gba", "Game Boy Advance"},
-	{"nds", "Nintendo DS"}, {"n64", "Nintendo 64"}, {"gc", "GameCube"},
+	{"nds", "Nintendo DS"}, {"3ds", "Nintendo 3DS"}, {"n64", "Nintendo 64"}, {"gc", "GameCube"},
 	{"snes", "Super Nintendo"}, {"nes", "NES"}, {"fds", "Famicom Disk System"},
 }
 

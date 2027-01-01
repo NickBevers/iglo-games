@@ -32,6 +32,7 @@ iglo-games-gba -retroarch /usr/games/retroarch \
 | nds | .nds .ids | melondsds_libretro.so |
 | snes | .sfc | snes9x_libretro.so |
 | nes | .nes | fceumm_libretro.so |
+| 3ds | .3ds | azahar_libretro.so |
 | fds | .fds | fceumm_libretro.so |
 | n64 | .z64 .n64 .v64 .bin | mupen64plus_next_libretro.so |
 | gc | .rvz | /Applications/dolphin-emu.AppImage |

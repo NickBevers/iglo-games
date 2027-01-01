@@ -24,7 +24,7 @@ func (s *Supervisor) Event(device string, q events.Request) (any, error) {
 		return nil, runner.ErrHost
 	}
 	game, err := s.selectGame(q.Game)
-	if errors.Is(err, tv.ErrUnsupportedConsole) {
+	if errors.Is(err, tv.ErrUnsupportedConsole) || game.CoreFile() == runner.AzaharCore {
 		switch q.Verb {
 		case "events":
 			return events.List{Events: []events.Info{}}, nil

@@ -62,6 +62,9 @@ func (s *Supervisor) Versions(device string, ids []string) (broker.Versions, err
 			return v, nil
 		}
 		system = path.Dir(string(g))
+		if g.CoreFile() == runner.AzaharCore {
+			return v, nil
+		}
 		disk := g.DiskImage(s.library)
 		for _, variant := range []string{"", "event"} {
 			if disk != nil && variant == "event" {

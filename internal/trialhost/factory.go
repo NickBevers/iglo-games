@@ -144,9 +144,9 @@ func (f factory) stage(run string, fds bool) (trial.Run, error) {
 			return fail()
 		}
 	}
-	// Older seeds can omit SNES, NES and DS cores. A launch that needs
+	// Older seeds can omit SNES, NES, 3DS and DS cores. A launch that needs
 	// a missing core returns core_missing. Every installed core must be trusted.
-	optional := []string{runner.Snes9xCore, runner.FCEUmmCore}
+	optional := []string{runner.AzaharCore, runner.Snes9xCore, runner.FCEUmmCore}
 	if f.direct {
 		optional = append(optional, "melondsds_libretro.so", "retroarch")
 	}
@@ -212,7 +212,7 @@ func create(ctx context.Context, root, run string) (string, error) {
 }
 
 func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool) (*trial.Lease, func(context.Context) error, error) {
-	if autoSave && (!f.direct || strings.HasPrefix(string(game), "roms/gc/")) {
+	if autoSave && (!f.direct || game.CoreFile() == runner.AzaharCore || strings.HasPrefix(string(game), "roms/gc/")) {
 		return nil, nil, runner.ErrCore
 	}
 	if !game.Valid(f.seed.Library) {

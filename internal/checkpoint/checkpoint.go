@@ -59,6 +59,9 @@ func GameID(rom string) (string, error) {
 }
 
 func SaveID(rom, save string) (string, error) {
+	if strings.HasPrefix(rom, "roms/3ds/") {
+		return "", ErrInvalid
+	}
 	switch save {
 	case "":
 		return GameID(rom)

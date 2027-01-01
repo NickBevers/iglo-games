@@ -68,6 +68,15 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if err != nil {
 		return "", err
 	}
+	if game.CoreFile() == runner.AzaharCore {
+		if boot != "" {
+			return "", trial.ErrUnavailable
+		}
+		if save != "" {
+			return "", savefile.ErrMissing
+		}
+		autoSave = false
+	}
 	if save != "" && game.IsFDS() {
 		return "", savefile.ErrMissing
 	}

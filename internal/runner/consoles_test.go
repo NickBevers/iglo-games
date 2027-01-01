@@ -21,6 +21,7 @@ func TestConsoleSavePaths(t *testing.T) {
 		{"roms/nds/Orb.nds", "saves/nds/Orb.srm", "event-saves/nds/Orb.srm"},
 		{"roms/nds/Orb.IDS", "saves/ids/Orb.srm", "event-saves/nds/Orb.srm"},
 		{"roms/n64/Orb.z64", "saves/Mupen64Plus-Next/Orb.srm", "event-saves/Mupen64Plus-Next/Orb.srm"},
+		{"roms/3ds/Orb.3ds", "", ""},
 		{"roms/gc/Orb.rvz", "", ""},
 		{"roms/snes/Orb.SFC", "saves/snes/Snes9x/Orb.srm", "event-saves/snes/Snes9x/Orb.srm"},
 		{"roms/nes/Orb.nes", "saves/nes/FCEUmm/Orb.srm", "event-saves/nes/FCEUmm/Orb.srm"},
@@ -229,5 +230,83 @@ func TestFDSRemap(t *testing.T) {
 	}
 	if !strings.Contains(cfg, `input_enable_hotkey_btn = "6"`) || !strings.Contains(cfg, `input_exit_emulator_btn = "7"`) || strings.Contains(cfg, "_axis =") {
 		t.Fatal(cfg)
+	}
+}
+
+func TestAzaharLaunch(t *testing.T) {
+	c := libraryFixture(t)
+	const first Game = "roms/3ds/Fog Flower.3ds"
+	const second Game = "roms/3ds/Stone Rain.3DS"
+	addGame(t, c, first)
+	addGame(t, c, second)
+	c.AutoSave = true
+	if err := c.RunGame(t.Context(), first); err != ErrCore {
+		t.Fatal(err)
+	}
+	check(t, os.WriteFile(c.Cores+"/"+AzaharCore, nil, 0600))
+	c.CheckpointRetroArch = c.Cores + "/patched"
+	check(t, os.WriteFile(c.CheckpointRetroArch, []byte(`#!/bin/sh
+set -eu
+test "$4" = "$(dirname "$0")/azahar_libretro.so"
+test "$6" = --appendconfig
+cp "$7" "$HOME/override"
+options=$(awk -F '"' '/^core_options_path / {print $2}' "$7")
+dir=$(awk -F '"' '/^savefile_directory / {print $2}' "$7")
+test -d "$dir/Azahar"
+cp "$options" "$HOME/options"
+echo changed > "$options"
+if test -f "$dir/Azahar/progress"; then
+    test "$(cat "$dir/Azahar/progress")" = "$5"
+else
+    echo "$5" > "$dir/Azahar/progress"
+fi
+`), 0700))
+	c.OnSession = func(*Session) { t.Error("unexpected checkpoint session") }
+	c.Checkpoint = "old"
+	if err := c.RunGame(t.Context(), first); err != ErrNoSession {
+		t.Fatal(err)
+	}
+	c.Checkpoint, c.Save = "", "event"
+	if err := c.RunGame(t.Context(), first); err != ErrHost {
+		t.Fatal(err)
+	}
+	c.Save = ""
+	for _, rom := range []Game{first, second, first} {
+		check(t, c.RunGame(t.Context(), rom))
+		data, err := os.ReadFile(c.Profile + "/override")
+		check(t, err)
+		for _, line := range []string{
+			`global_core_options = "true"`, `game_specific_options = "false"`,
+			`config_save_on_exit = "false"`, `sort_savefiles_enable = "false"`,
+			`sort_savefiles_by_content_enable = "false"`, `savestate_auto_save = "false"`,
+			`savefile_directory = "` + c.Profile + "/saves/3ds/",
+		} {
+			if !strings.Contains(string(data), line) {
+				t.Fatal(string(data))
+			}
+		}
+		options, err := os.ReadFile(c.Profile + "/options")
+		check(t, err)
+		if string(options) != azaharOptions || strings.Contains(string(data), "stdin_cmd_enable") {
+			t.Fatal(string(options), string(data))
+		}
+		for _, pattern := range []string{"/.iglo-*.cfg", "/.iglo-*.opt"} {
+			if matches, err := filepath.Glob(c.Profile + pattern); err != nil || len(matches) > 0 {
+				t.Fatal(matches, err)
+			}
+		}
+	}
+	if dirs, err := os.ReadDir(c.Profile + "/saves/3ds"); err != nil || len(dirs) != 2 {
+		t.Fatal(dirs, err)
+	}
+}
+
+func TestAzaharRemap(t *testing.T) {
+	data, err := os.ReadFile("../../scripts/lab/controllers/Azahar.rmp")
+	check(t, err)
+	if string(data) != `input_player1_btn_a = "0"
+input_player1_btn_b = "8"
+` {
+		t.Fatal(string(data))
 	}
 }

@@ -82,6 +82,15 @@ func (h *trialBackend) prepare(ctx context.Context, device string, req request) 
 	if err != nil {
 		return launch{}, "unsupported_console"
 	}
+	if selected.CoreFile() == runner.AzaharCore {
+		if req.Checkpoint != "" {
+			return launch{}, "checkpoints_unavailable"
+		}
+		if req.Save != "" {
+			return launch{}, "save_missing"
+		}
+		req.AutoSave = false
+	}
 	var id string
 	if h.broker != nil {
 		if req.AutoSave && selected.CoreFile() == "" {

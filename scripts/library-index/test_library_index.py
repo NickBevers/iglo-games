@@ -99,6 +99,16 @@ class LibraryTest(unittest.TestCase):
             files = json.loads(output.read_bytes())['systems']['gba']['files']
             self.assertEqual({f['t'] for f in files.values()}, {'The X'})
 
+    def test_3ds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            names = folder / 'names.txt'
+            output = folder / 'index.json'
+            names.write_text('3ds/Stone Rain (USA) (Kiosk Demo).3ds\n3ds/Fog Flower (USA).3DS\n3ds/Other.cci\n')
+            self.assertEqual(build(folder, names, output), [('3ds', 2, 2)])
+            files = json.loads(output.read_bytes())['systems']['3ds']['files']
+            self.assertEqual(files['Stone Rain (USA) (Kiosk Demo).3ds']['c'], 'extras')
+
     def test_console_of_one_country(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

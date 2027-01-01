@@ -11,6 +11,9 @@ import (
 // RetroArch 1.22.2 and Dolphin 2609 MainWindow.cpp, checked 2026-12-21.
 // Both handle TERM as an orderly exit. Signal the emulator only, leaving
 // the AppImage parent, Sway, audio and Wolf alive until its saves close.
+// Azahar 2127.1.1 and RetroArch 1.22.2, checked 2027-01-01. The first
+// TERM makes X11 report quit. Like Select plus Start this reaches
+// retro_unload_game, which calls System::Shutdown.
 // Docker exec targets a verified immutable container as the emulator UID.
 // Arguments from the library are data, never interpolated into the script.
 const orderlyStop = `set -eu

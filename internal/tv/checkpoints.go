@@ -96,6 +96,10 @@ func (s *Service) checkpointRoutes(client LaunchBroker) {
 					return
 				}
 			}
+			if r.Method != "POST" && s.catalog.Load().byID[r.PathValue("id")].System == "3ds" {
+				fail(w, 422, "checkpoints_unavailable")
+				return
+			}
 			if r.Method != "POST" && !body(w, r, true, nil) {
 				fail(w, 400, "invalid_request")
 				return

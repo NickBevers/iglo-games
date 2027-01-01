@@ -44,7 +44,7 @@ func TestVersionConsoles(t *testing.T) {
 	for game, folder := range map[runner.Game]string{
 		"roms/gb/Orb.gb": "gb/Gambatte", "roms/gbc/Orb.gbc": "gbc/Gambatte",
 		"roms/gba/Orb.gba": "mGBA", "roms/nds/Orb.nds": "nds", "roms/nds/Orb.IDS": "ids",
-		"roms/n64/Orb.z64": "Mupen64Plus-Next", "roms/gc/Orb.rvz": "",
+		"roms/n64/Orb.z64": "Mupen64Plus-Next", "roms/gc/Orb.rvz": "", "roms/3ds/Orb.3ds": "",
 	} {
 		s, ids := versionFixture(t, game)
 		if _, err := s.Versions("two", ids); err == nil || s.Choose("two", ids, false) == nil {

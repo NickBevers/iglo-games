@@ -145,6 +145,9 @@ func (l *Lease) Prepare(device, request string, game runner.Game) (string, error
 	if err := game.CheckBIOS(l.run.Library); err != nil {
 		return "", err
 	}
+	if game.CoreFile() == runner.AzaharCore && (l.Save != "" || l.Checkpoint != "" || l.run.AutoSave) {
+		return "", ErrUnavailable
+	}
 	if game.IsFDS() && (l.Save != "" || !slices.Contains(l.run.Runtime, l.run.FDSBind())) {
 		return "", runner.ErrHost
 	}
