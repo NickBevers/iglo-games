@@ -82,7 +82,7 @@ Use the patched RetroArch 1.22.2 at `cores/retroarch`. Install the optional Azah
 
 Each launch uses OpenGL at 3x, `large_screen` with proportion `2.00` and English only. The runner supplies a temporary options file. Changes during play last for that run.
 
-With games stopped, copy [Azahar.rmp](scripts/lab/controllers/Azahar.rmp) to `.config/retroarch/config/remaps/Azahar/Azahar.rmp` in the player profile. Right, bottom, top and left give A, B, X and Y. The left stick moves the Circle Pad. The D-pad stays separate. Move the pointer with the right stick and press R3 to touch. This disables the C-stick. L3 swaps screens. L2 and R2 give ZL and ZR.
+With games stopped, copy [Azahar.rmp](scripts/lab/controllers/Azahar.rmp) to `.config/retroarch/config/remaps/Azahar/Azahar.rmp` in the player profile. A, B, X and Y follow the letters on an Xbox pad, because games name them on screen. So A is the bottom button. The left stick moves the Circle Pad. The D-pad stays separate. Move the pointer with the right stick and press R3 to touch. This disables the C-stick. L3 swaps screens. L2 and R2 give ZL and ZR.
 
 Save in the game and wait for it to finish. Hold Select and press Start to quit. Back up the entire `saves/3ds/<game ID>/Azahar/` folder in the player profile. After a restore, give the whole folder back to the user of the runner (UID 1000). Otherwise the game can lose a save without a message. Each file has its own virtual SD card and NAND. Renaming a ROM changes its ID. Move its folder to the new ID to keep progress.
 
