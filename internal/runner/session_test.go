@@ -42,6 +42,17 @@ func fakeRetroArch(mode string) {
 			panic(err)
 		}
 	}
+	var commands *os.File
+	if mode == "3ds" {
+		settings, err := os.ReadFile(os.Args[len(os.Args)-1])
+		must(err)
+		if !strings.Contains(string(settings), `stdin_cmd_enable = "true"`) {
+			panic("stdin disabled")
+		}
+		commands, err = os.Create("commands")
+		must(err)
+		defer commands.Close()
+	}
 	tree := "saves"
 	if mode == "event" {
 		settings, err := os.ReadFile(os.Args[len(os.Args)-1])
@@ -63,6 +74,10 @@ func fakeRetroArch(mode string) {
 	}
 	isPaused := false
 	for scanner.Scan() {
+		if commands != nil {
+			_, err := fmt.Fprintln(commands, scanner.Text())
+			must(err)
+		}
 		fmt.Print("noise")
 		switch scanner.Text() {
 		case "GET_STATUS":
@@ -753,5 +768,86 @@ func TestMenuPanic(t *testing.T) {
 			break
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestAzaharMenu(t *testing.T) {
+	c := fakeConfig(t, "3ds")
+	c.Cores = filepath.Dir(c.Core)
+	const rom Game = "roms/3ds/Fog Flower.3ds"
+	addGame(t, c, rom)
+	check(t, os.WriteFile(c.Cores+"/"+AzaharCore, nil, 0600))
+	c.timing.interval = time.Millisecond
+	c.OnSession = func(*Session) { t.Error("3DS session reached the TV") }
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	opened := make(chan struct{})
+	c.Menu = func(menu context.Context, s *Session, stop context.CancelFunc) {
+		defer stop()
+		if s.HasCheckpoints() || s.store != nil || s.root != nil {
+			t.Error("opened checkpoint store")
+		}
+		_, save := s.Save(menu, "test")
+		_, list := s.List(menu)
+		for _, err := range []error{save, list, s.Load(menu, "test"), s.tick(), s.boot("test")} {
+			if err != ErrNoSession {
+				t.Errorf("checkpoint call returned %v", err)
+			}
+		}
+		if paused, err := s.SetPaused(menu, true); !paused || err != nil {
+			t.Errorf("pause %v %v", paused, err)
+		}
+		if err := s.Resume(menu); err != nil {
+			t.Error(err)
+		}
+		close(opened)
+	}
+	check(t, c.RunGame(ctx, rom))
+	check(t, ctx.Err())
+	select {
+	case <-opened:
+	default:
+		t.Fatal("menu did not finish")
+	}
+	wantBytes(t, c.Profile+"/commands", strings.Repeat("GET_STATUS\nPAUSE_TOGGLE\nGET_STATUS\n", 2))
+	for _, dir := range []string{"checkpoints", "states"} {
+		if _, err := os.Stat(filepath.Join(c.Profile, dir)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s directory: %v", dir, err)
+		}
+	}
+}
+
+func TestCheckpointOverrides(t *testing.T) {
+	got := Config{AutoSave: true}.retroArchOverrides("roms/gba/Breeze.gba")
+	for _, line := range []string{`stdin_cmd_enable = "true"`, `config_save_on_exit = "false"`, `savestate_auto_save = "false"`, `savestate_auto_load = "false"`} {
+		if strings.Count(got, line+"\n") != 1 {
+			t.Errorf("%s in %s", line, got)
+		}
+	}
+}
+
+func TestAzaharMenuFallback(t *testing.T) {
+	for _, probe := range []string{"echo old", "exit 1"} {
+		t.Run(probe, func(t *testing.T) {
+			c := libraryFixture(t)
+			const rom Game = "roms/3ds/Fog Flower.3ds"
+			addGame(t, c, rom)
+			check(t, os.WriteFile(c.Cores+"/"+AzaharCore, nil, 0600))
+			script := `#!/bin/sh
+if [ "$1" = "--features" ]; then
+    ` + probe + `
+    exit 0
+fi
+cp "$7" override
+`
+			check(t, os.WriteFile(c.RetroArch, []byte(script), 0700))
+			c.Menu = func(context.Context, *Session, context.CancelFunc) { t.Error("unexpected menu") }
+			check(t, c.RunGame(t.Context(), rom))
+			data, err := os.ReadFile(c.Profile + "/override")
+			check(t, err)
+			if strings.Contains(string(data), "stdin_cmd_enable") {
+				t.Fatal("enabled stdin")
+			}
+		})
 	}
 }

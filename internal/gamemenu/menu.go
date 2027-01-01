@@ -1,4 +1,4 @@
-// Package gamemenu presents checkpoint controls over the paused game.
+// Package gamemenu presents controls over the paused game.
 package gamemenu
 
 import (
@@ -15,6 +15,7 @@ import (
 )
 
 type Session interface {
+	HasCheckpoints() bool
 	Resume(context.Context) error
 	SetPaused(context.Context, bool) (bool, error)
 	List(context.Context) ([]checkpoint.Entry, error)
@@ -32,7 +33,12 @@ const (
 	quit
 )
 
-var choices = []string{"Resume", "Save checkpoint", "Load checkpoint", "Quit game"}
+func (m *menu) choices() []string {
+	if m.session.HasCheckpoints() {
+		return []string{"Resume", "Save checkpoint", "Load checkpoint", "Quit game"}
+	}
+	return []string{"Resume", "Quit game"}
+}
 
 type menu struct {
 	cache                     renderCache
@@ -134,7 +140,7 @@ func (m *menu) back() bool {
 	case load:
 		m.view, m.focus = list, m.index
 	case quit:
-		m.view, m.focus = home, 3
+		m.view, m.focus = home, len(m.choices())-1
 	}
 	return false
 }
@@ -151,7 +157,7 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 	if a != gamepad.Choose {
 		count := 2
 		if m.view == home {
-			count = len(choices)
+			count = len(m.choices())
 		} else if m.view == list {
 			count = len(m.entries)
 		}
@@ -169,6 +175,8 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 		case 0:
 			m.play = true
 			return true
+		case len(m.choices()) - 1:
+			m.view, m.focus = quit, 0
 		case 1:
 			m.view, m.focus, m.defaultName = keyboard, submit, now.Local().Format("15:04")
 			m.name = ""
@@ -181,8 +189,6 @@ func (m *menu) act(a gamepad.Action, now time.Time) bool {
 			}
 			m.entries = entries
 			m.view, m.focus = list, 0
-		case 3:
-			m.view, m.focus = quit, 0
 		}
 	case list:
 		if len(m.entries) > 0 {

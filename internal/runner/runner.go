@@ -166,8 +166,6 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 				if err == nil {
 					c.RetroArch = patched
 					defer session.close()
-					ctx, stop = context.WithCancel(ctx)
-					defer stop()
 				} else if c.Checkpoint != "" {
 					return err
 				} else {
@@ -199,6 +197,14 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 			if err != nil {
 				return err
 			}
+			if c.Menu != nil {
+				if c.supportsCheckpoints(ctx, c.RetroArch) {
+					session = &Session{jobs: make(chan func())}
+					settings += pauseOverrides
+				} else {
+					log.Print("RetroArch lacks Iglo support. Starting without the game menu.")
+				}
+			}
 		} else if emu == melonDS {
 			dsSettings, err := c.dsConfig(rom)
 			if err != nil {
@@ -226,6 +232,10 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 				return ErrHost
 			}
 			args = append(args, "--appendconfig", override.Name())
+		}
+		if session != nil {
+			ctx, stop = context.WithCancel(ctx)
+			defer stop()
 		}
 		cmd = exec.CommandContext(ctx, c.RetroArch, args...)
 	}

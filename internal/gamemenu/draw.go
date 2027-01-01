@@ -114,8 +114,10 @@ type renderCache struct {
 }
 
 func (m *menu) draw(dst *image.RGBA) {
-	h := []int{690, 840, 840, 610, 550}[m.view]
-	if m.view == list {
+	h := []int{0, 840, 840, 610, 550}[m.view]
+	if m.view == home {
+		h = 290 + 100*len(m.choices())
+	} else if m.view == list {
 		h = 390 + 90*max(0, min(6, len(m.entries))-1)
 	}
 	cache := &m.cache
@@ -147,7 +149,7 @@ func (m *menu) draw(dst *image.RGBA) {
 	}
 	switch m.view {
 	case home:
-		for i, s := range choices {
+		for i, s := range m.choices() {
 			y := 145 + i*100
 			r := image.Rect(60, y, 1060, y+88)
 			if !changed(i, r) {
