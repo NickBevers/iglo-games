@@ -68,3 +68,22 @@ input_player1_btn_x = "1"
 ```
 
 Check both layouts on the host. Test a battery game and a game without a battery. Some SNES games without a battery, including some SuperFX games, still write a save file. They can show a save time. Pause, open the menu, save a checkpoint, load it and undo. Quit and verify the battery save on a normal launch.
+
+## Nintendo 3DS on the direct host
+
+Update the catalog, supervisor and runner together. Put decrypted `.3ds` files in `roms/3ds` and matching covers in `covers/3ds`. The private index uses `no-intro-Nintendo_-_Nintendo_3DS.dat`.
+
+Use the patched RetroArch 1.22.2 at `cores/retroarch`. Install the optional Azahar 2127.1.1 core at `cores/azahar_libretro.so` in the private seed, owned by root with mode `0644`. A missing core returns `core_missing` before reservation. Check both SHA256 values.
+
+| File | SHA256 |
+| --- | --- |
+| `azahar-libretro-linux-x86_64-2127.1.1.zip` | `f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020` |
+| `azahar_libretro.so` | `ef6d734c7979322a1fd677a4b47bebaa7504d83ce3c412932a84ed6ea7da806c` |
+
+Each launch uses OpenGL at 3x, `large_screen` with proportion `2.00` and English only. The runner supplies a temporary options file. Changes during play last for that run.
+
+With games stopped, copy [Azahar.rmp](scripts/lab/controllers/Azahar.rmp) to `.config/retroarch/config/remaps/Azahar/Azahar.rmp` in the player profile. Right, bottom, top and left give A, B, X and Y. The left stick moves the Circle Pad. The D-pad stays separate. Move the pointer with the right stick and press R3 to touch. This disables the C-stick. L3 swaps screens. L2 and R2 give ZL and ZR.
+
+Save in the game and wait for it to finish. Hold Select and press Start to quit. Back up the entire `saves/3ds/<game ID>/Azahar/` folder in the player profile. After a restore, give the whole folder back to the user of the runner (UID 1000). Otherwise the game can lose a save without a message. Each file has its own virtual SD card and NAND. Renaming a ROM changes its ID. Move its folder to the new ID to keep progress.
+
+There are no save times, battery backups, event saves, checkpoints, undo or Iglo menu. A TV request for automatic checkpoints starts a plain game. On the host, verify a fresh save after both a normal quit and a supervisor stop.

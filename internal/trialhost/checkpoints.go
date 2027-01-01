@@ -20,7 +20,7 @@ func (s *Supervisor) selection(device, id string) (runner.Game, error) {
 	if err != nil {
 		return "", err
 	}
-	if game.CoreFile() == "" {
+	if core := game.CoreFile(); core == "" || core == runner.AzaharCore {
 		return "", trial.ErrUnavailable
 	}
 	return game, nil

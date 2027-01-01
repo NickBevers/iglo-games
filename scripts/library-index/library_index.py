@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
-SYSTEMS = ('gb', 'gbc', 'gba', 'nds', 'n64', 'gc', 'snes', 'nes', 'fds')
+SYSTEMS = ('gb', 'gbc', 'gba', 'nds', '3ds', 'n64', 'gc', 'snes', 'nes', 'fds')
 LONG = {'gb': 'Game_Boy', 'gbc': 'Game_Boy_Color', 'gba': 'Game_Boy_Advance', 'nds': 'Nintendo_DS',
         '3ds': 'Nintendo_3DS', 'nes': 'Nintendo_Entertainment_System', 'fds': 'Family_Computer_Disk_System',
         'snes': 'Super_Nintendo_Entertainment_System', 'n64': 'Nintendo_64', 'gc': 'GameCube'}
@@ -468,7 +468,7 @@ def build(folder, names, output):
         line_count = 0
         for line_count, line in enumerate(lines, 1):
             system, name = line.rstrip('\n').split('/', 1)
-            if system not in SYSTEMS:
+            if system not in SYSTEMS or system == '3ds' and not name.lower().endswith('.3ds'):
                 continue
             check(name, 255)
             if '/' in name or '\\' in name or name in ('.', '..'):

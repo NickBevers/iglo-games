@@ -30,7 +30,7 @@ type Config struct {
 	Cores                       string // Trusted directory for RunGame.
 	Dolphin                     string // Standalone Dolphin AppImage for RunGame.
 	AutoSave                    bool   // Periodic checkpoints for RetroArch.
-	CheckpointRetroArch         string // Optional trusted binary for checkpoints.
+	CheckpointRetroArch         string // Patched binary for checkpoints and 3DS.
 	Checkpoint                  string
 	Save                        string
 	OnSession                   func(*Session)
@@ -94,6 +94,15 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 	}
 	if !hostPath(c.Library) || !hostPath(c.Profile) || strings.Contains(c.Profile, "|") {
 		return ErrHost
+	}
+	if emu == AzaharCore {
+		if c.Save != "" {
+			return ErrHost
+		}
+		c.AutoSave = false
+		if c.CheckpointRetroArch != "" {
+			c.RetroArch = c.CheckpointRetroArch
+		}
 	}
 	if c.Save != "" && (c.Save != "event" || emu == dolphin || rom.IsFDS() || strings.ContainsAny(c.Profile, "\\\"")) {
 		return ErrHost
@@ -176,7 +185,21 @@ func (c Config) run(ctx context.Context, rom Game, emu emulator, core string) er
 		}
 		args := []string{"--config", cfg, "-L", core, file}
 		settings := c.retroArchOverrides(rom)
-		if emu == melonDS {
+		if emu == AzaharCore {
+			options, err := os.CreateTemp(c.Profile, ".iglo-azahar-*.opt")
+			if err != nil {
+				return ErrHost
+			}
+			defer os.Remove(options.Name())
+			_, err = options.WriteString(azaharOptions)
+			if closeErr := options.Close(); err != nil || closeErr != nil {
+				return ErrHost
+			}
+			settings, err = c.azaharConfig(rom, options.Name())
+			if err != nil {
+				return err
+			}
+		} else if emu == melonDS {
 			dsSettings, err := c.dsConfig(rom)
 			if err != nil {
 				return err

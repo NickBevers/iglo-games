@@ -10,6 +10,7 @@ import (
 
 func TestCartridgeCatalog(t *testing.T) {
 	for _, tc := range []struct{ system, ext, label, core string }{
+		{"3ds", ".3DS", "Nintendo 3DS", "azahar_libretro.so"},
 		{"snes", ".SFC", "Super Nintendo", "snes9x_libretro.so"},
 		{"fds", ".FDS", "Famicom Disk System", "fceumm_libretro.so"},
 		{"nes", ".nes", "NES", "fceumm_libretro.so"},
@@ -25,7 +26,7 @@ func TestCartridgeCatalog(t *testing.T) {
 			if tc.system == "fds" {
 				wrong = "Other.nes"
 			}
-			for _, f := range []string{name, "Bad#" + tc.ext, ".Hidden" + tc.ext, "Other.zip", "Other.7z", wrong, "Other.smc", "Other" + tc.ext + ".zip"} {
+			for _, f := range []string{name, "Bad#" + tc.ext, ".Hidden" + tc.ext, "Other.cci", "Other.cia", "Other.3dsx", "Other.zip", "Other.7z", wrong, "Other.smc", "Other" + tc.ext + ".zip"} {
 				if err := os.WriteFile(root.Name()+"/"+dir+f, nil, 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -39,11 +40,25 @@ func TestCartridgeCatalog(t *testing.T) {
 			if err != nil || string(g) != dir+name || g.CoreFile() != tc.core {
 				t.Fatal(g, err)
 			}
-			s, err := NewBrokered(c, map[string]string{"one": tv1}, &fakeBroker{err: runner.ErrCore})
+			b := &fakeBroker{err: runner.ErrCore}
+			s, err := NewBrokered(c, map[string]string{"one": tv1}, b)
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := call(s, "POST", "/launches", tv1, `{"game_id":"`+id+`","request_id":"r"}`)
+			body := `{"game_id":"` + id + `","request_id":"r"`
+			if tc.system == "3ds" {
+				body += `,"auto_save":true`
+				for _, extra := range []string{`,"checkpoint_id":"00000000000000000000000-AAAAAAAAAAAAAAAAAAAAAAAAAA"`, `,"save":"event"`} {
+					w := call(s, "POST", "/launches", tv1, body+extra+"}")
+					if b.calls != 0 || w.Code != 422 && w.Code != 404 {
+						t.Fatal(w.Code, w.Body)
+					}
+				}
+			}
+			w := call(s, "POST", "/launches", tv1, body+"}")
+			if b.autoSave || b.calls != 1 {
+				t.Fatal(b)
+			}
 			if w.Code != 422 || !strings.Contains(w.Body.String(), "core_missing") {
 				t.Fatal(w.Code, w.Body)
 			}

@@ -68,6 +68,10 @@ func TestHistoryWaitsForHandoff(t *testing.T) {
 		if os.Mkdir(runDir, 0700) != nil {
 			t.Fatal("generation")
 		}
+		s.cores, s.coreUID = runDir+"/cores", uint32(os.Getuid())
+		if os.Mkdir(s.cores, 0700) != nil || os.WriteFile(s.cores+"/"+rom.CoreFile(), nil, 0600) != nil {
+			t.Fatal("core")
+		}
 		lease, err := trial.NewLease("tv", trial.Run{ClientID: 42, UID: uid, Library: dir, RunDir: runDir, Profile: runDir + "/profile", ImageID: "sha256:" + strings.Repeat("1", 64)})
 		if err != nil {
 			t.Fatal(err)

@@ -245,3 +245,15 @@ func TestWolfGeneration(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseGrace(t *testing.T) {
+	for game, want := range map[runner.Game]time.Duration{
+		"roms/3ds/Fog Flower.3DS": 90 * time.Second,
+		"roms/nds/Fog Flower.nds": 20 * time.Second,
+	} {
+		l := &Lease{game: game, Release: func(context.Context, string, runner.Game) error { return nil }}
+		if got := l.signal(t.Context(), "runner"); got != want {
+			t.Error(game, got, want)
+		}
+	}
+}

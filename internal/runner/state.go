@@ -35,7 +35,7 @@ func (s *Session) candidates(ctx context.Context, name string) (map[string]os.Fi
 			return err
 		}
 		if d.IsDir() {
-			if path == s.tree+"/snes" || path == s.tree+"/nes" || path == s.tree+"/fds" || strings.Count(path, "/") >= 3 {
+			if path == s.tree+"/3ds" || path == s.tree+"/snes" || path == s.tree+"/nes" || path == s.tree+"/fds" || strings.Count(path, "/") >= 3 {
 				return fs.SkipDir
 			}
 			return nil

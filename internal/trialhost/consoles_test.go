@@ -1,6 +1,7 @@
 package trialhost
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,6 +165,71 @@ func TestFDSMountIsCheckedFirst(t *testing.T) {
 		}
 		if got := canMountFDS(seed, "/data/games"); got != want {
 			t.Error(cfg, got)
+		}
+	}
+}
+
+func TestAzaharPreparation(t *testing.T) {
+	const rom runner.Game = "roms/3ds/Stone Rain.3ds"
+	s, ids := versionFixture(t, rom)
+	s.ctx, s.active, s.cores, s.used = t.Context(), nil, t.TempDir(), map[string]bool{}
+	id := ids[0]
+	if _, err := s.Prepare(t.Context(), "one", "req", id, true); err != runner.ErrCore {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.cores+"/"+runner.AzaharCore, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prepare(t.Context(), "one", "req", id, true, "00000000000000000000000-AAAAAAAAAAAAAAAAAAAAAAAAAA"); err != trial.ErrUnavailable {
+		t.Fatal(err)
+	}
+	if _, err := s.Prepare(t.Context(), "one", "req", id, false, "event"); err != savefile.ErrMissing {
+		t.Fatal(err)
+	}
+	if _, err := s.Checkpoints("one", id); err != trial.ErrUnavailable || s.active != nil || len(s.used) != 0 {
+		t.Fatal(err)
+	}
+	out, err := s.Event("one", events.Request{Verb: "backups", Game: id})
+	if backups, ok := out.(events.Backups); err != nil || !ok || len(backups.Backups) != 0 {
+		t.Fatal(out, err)
+	}
+	done := make(chan struct{})
+	s.provision = func(_ context.Context, game runner.Game, auto bool) (generation, error) {
+		if auto || game != rom {
+			t.Error(game, auto)
+		}
+		return generation{new(fakeLease), func(context.Context) error { <-done; return nil }}, nil
+	}
+	launch, err := s.Prepare(t.Context(), "one", "req", id, true)
+	if err != nil || launch != "id" {
+		t.Fatal(launch, err)
+	}
+	if _, err := s.Pause(t.Context(), "one", launch, true); err != trial.ErrUnavailable {
+		t.Fatal(err)
+	}
+	close(done)
+	if err := s.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUntrustedOptionalCore(t *testing.T) {
+	for _, rom := range []runner.Game{"roms/3ds/A.3ds", "roms/nds/A.nds", "roms/snes/A.sfc", "roms/nes/A.nes", "roms/fds/A.fds"} {
+		s, ids := versionFixture(t, rom)
+		s.ctx, s.active, s.cores, s.used = t.Context(), nil, t.TempDir(), map[string]bool{}
+		s.provision = func(context.Context, runner.Game, bool) (generation, error) {
+			return generation{}, runner.ErrHost
+		}
+		path := s.cores + "/" + rom.CoreFile()
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0666); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Prepare(t.Context(), "one", "req", ids[0], false)
+		if s.Wait() != nil || err != runner.ErrCore || len(s.used) != 0 {
+			t.Error(rom, err)
 		}
 	}
 }

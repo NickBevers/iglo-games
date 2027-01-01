@@ -29,13 +29,21 @@ const (
 )
 
 const (
+	AzaharCore = "azahar_libretro.so"
 	Snes9xCore = "snes9x_libretro.so"
 	FCEUmmCore = "fceumm_libretro.so"
 )
 
-func (g Game) CheckOptionalCore(dir string) error {
+func (g Game) OptionalCore() string {
 	switch core := g.CoreFile(); core {
-	case Snes9xCore, FCEUmmCore:
+	case AzaharCore, Snes9xCore, FCEUmmCore, string(melonDS):
+		return core
+	}
+	return ""
+}
+
+func (g Game) CheckOptionalCore(dir string) error {
+	if core := g.OptionalCore(); core != "" {
 		if info, err := os.Lstat(filepath.Join(dir, core)); err != nil || !info.Mode().IsRegular() {
 			return ErrCore
 		}
@@ -70,6 +78,8 @@ func (g Game) emulator() emulator {
 		return Snes9xCore
 	case "nes.nes", "fds.fds":
 		return FCEUmmCore
+	case "3ds.3ds":
+		return AzaharCore
 	case "gc.rvz":
 		return dolphin
 	}

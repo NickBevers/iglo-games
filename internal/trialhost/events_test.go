@@ -18,7 +18,7 @@ func TestEventAdmission(t *testing.T) {
 	const rom runner.Game = "roms/nds/Test.nds"
 	ctx := t.Context()
 	done := make(chan struct{})
-	s := Supervisor{device: "tv", ctx: ctx, profile: t.TempDir(), library: t.TempDir(), cores: t.TempDir(), used: map[string]bool{},
+	s := Supervisor{device: "tv", ctx: ctx, profile: t.TempDir(), library: t.TempDir(), cores: t.TempDir(), coreUID: uint32(os.Getuid()), used: map[string]bool{},
 		selectGame: func(id string) (runner.Game, error) {
 			if id != "game" {
 				return "", runner.ErrMissing
@@ -34,6 +34,7 @@ func TestEventAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	must(os.WriteFile(s.cores+"/"+rom.CoreFile(), []byte("core"), 0600))
 	must(os.MkdirAll(s.library+"/roms/nds", 0700))
 	must(os.WriteFile(s.library+"/"+string(rom), append(make([]byte, 12), "CPUE"...), 0600))
 	q := events.Request{Verb: "events", Game: "game"}
@@ -62,7 +63,6 @@ func TestEventAdmission(t *testing.T) {
 	if !v.(events.List).EventSave {
 		t.Fatal(v)
 	}
-	must(os.WriteFile(s.cores+"/"+rom.CoreFile(), []byte("core"), 0600))
 	must(os.WriteFile(s.profile+"/state", []byte("state"), 0600))
 	core, err := s.version(rom)
 	must(err)

@@ -277,3 +277,35 @@ func TestFDSInspection(t *testing.T) {
 		t.Fatal("writable BIOS bind")
 	}
 }
+
+func TestAzaharLease(t *testing.T) {
+	r := testRun(t)
+	const rom runner.Game = "roms/3ds/Fog Flower.3ds"
+	for _, dir := range []string{r.Library + "/roms/3ds", r.RunDir + "/cores"} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{r.Library + "/" + string(rom), r.RunDir + "/cores/" + runner.AzaharCore} {
+		if err := os.WriteFile(file, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &Lease{device: "one", run: r, now: time.Now, ready: make(chan struct{})}
+	for _, variant := range []string{"event", "checkpoint", "auto"} {
+		l.Save, l.Checkpoint, l.run.AutoSave = "", "", variant == "auto"
+		if variant == "event" {
+			l.Save = "event"
+		}
+		if variant == "checkpoint" {
+			l.Checkpoint = "old"
+		}
+		if id, err := l.Prepare("one", "req", rom); err != ErrUnavailable || id != "" || l.id != "" {
+			t.Fatal(variant, id, err)
+		}
+	}
+	l.run.AutoSave = false
+	if id, err := l.Prepare("one", "req", rom); err != nil || id == "" {
+		t.Fatal(id, err)
+	}
+}

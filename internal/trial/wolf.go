@@ -258,6 +258,21 @@ func (w Wolf) Supervise(ctx context.Context, l *Lease) error {
 	return w.finish(ctx, l, r, app)
 }
 
+// Send one graceful signal. A timeout never authorizes a forced stop.
+func (l *Lease) signal(ctx context.Context, id string) time.Duration {
+	signalCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if l.Release(signalCtx, id, l.game) != nil {
+		// An ordinary exit can race Docker exec.
+		return 8 * time.Second
+	}
+	// Azahar handles TERM after loading its shader cache.
+	if l.game.CoreFile() == runner.AzaharCore {
+		return 90 * time.Second
+	}
+	return 20 * time.Second
+}
+
 func (w Wolf) finish(ctx context.Context, l *Lease, r Run, app string) error {
 	var releaseDeadline time.Time
 	for {
@@ -285,16 +300,8 @@ func (w Wolf) finish(ctx context.Context, l *Lease, r Run, app string) error {
 			if _, ok := r.sessions(ctx, app); !ok {
 				return runner.ErrHost
 			}
-			// Only one graceful signal. A timeout never authorizes a forced stop.
-			signalCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := l.Release(signalCtx, r.ContainerID, l.game)
-			cancel()
-			// An ordinary game exit can race Docker exec. Give the app
-			// wrapper time to finish even if no live process was found.
-			releaseDeadline = time.Now().Add(20 * time.Second)
-			if err != nil {
-				releaseDeadline = time.Now().Add(8 * time.Second)
-			}
+			grace := l.signal(ctx, r.ContainerID)
+			releaseDeadline = time.Now().Add(grace)
 		}
 		if c.State.Status != "running" || !*c.State.Running || !pause(ctx, time.Second) {
 			return runner.ErrHost
