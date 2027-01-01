@@ -817,6 +817,15 @@ func TestAzaharMenu(t *testing.T) {
 	}
 }
 
+func TestCheckpointOverrides(t *testing.T) {
+	got := Config{AutoSave: true}.retroArchOverrides("roms/gba/Breeze.gba")
+	for _, line := range []string{`stdin_cmd_enable = "true"`, `config_save_on_exit = "false"`, `savestate_auto_save = "false"`, `savestate_auto_load = "false"`} {
+		if strings.Count(got, line+"\n") != 1 {
+			t.Errorf("%s in %s", line, got)
+		}
+	}
+}
+
 func TestAzaharMenuFallback(t *testing.T) {
 	for _, probe := range []string{"echo old", "exit 1"} {
 		t.Run(probe, func(t *testing.T) {

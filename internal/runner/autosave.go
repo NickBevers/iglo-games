@@ -39,6 +39,8 @@ func (c Config) supportsCheckpoints(ctx context.Context, binary string) bool {
 	defer cancel()
 	cmd := exec.CommandContext(probe, binary, "--features")
 	cmd.Dir = c.Profile
+	// A child of the binary can hold the pipe open after the timeout.
+	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	return err == nil && bytes.Contains(output, []byte("\nIglo checkpoint stdin v1\n"))
 }

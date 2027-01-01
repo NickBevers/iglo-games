@@ -201,6 +201,19 @@ func TestTranslucent(t *testing.T) {
 	}
 }
 
+func TestHomeHeight(t *testing.T) {
+	for _, test := range []struct {
+		noCheckpoints bool
+		height        int
+	}{{false, 690}, {true, 490}} {
+		m := menu{session: &fake{noCheckpoints: test.noCheckpoints}}
+		m.draw(image.NewRGBA(image.Rect(0, 0, 1920, 1080)))
+		if got := m.cache.RGBA.Bounds().Dy(); got != test.height {
+			t.Fatal(got, test.height)
+		}
+	}
+}
+
 func TestFrames(t *testing.T) {
 	dir := os.Getenv("IGLO_MENU_FRAMES")
 	if dir == "" {
