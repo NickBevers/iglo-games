@@ -46,7 +46,7 @@ type Supervisor struct {
 	active                  *attempt
 	failed                  bool
 	historyDir              string
-	profileUID              uint32
+	profileUID, coreUID     uint32
 	profile, cores, library string
 	editing                 bool
 	ledger                  string
@@ -80,8 +80,8 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if save != "" && game.IsFDS() {
 		return "", savefile.ErrMissing
 	}
-	if err := game.CheckOptionalCore(s.cores); err != nil {
-		return "", err
+	if core := game.OptionalCore(); core != "" && !trustedBy(filepath.Join(s.cores, core), false, false, s.coreUID) {
+		return "", runner.ErrCore
 	}
 	if err := game.CheckBIOS(s.library); err != nil {
 		return "", err

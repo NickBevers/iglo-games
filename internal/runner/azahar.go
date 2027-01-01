@@ -38,6 +38,14 @@ func (c Config) azaharConfig(rom Game, options string) (string, error) {
 			return "", ErrHost
 		}
 	}
+	probe, err := os.CreateTemp(dir, ".iglo-*")
+	if err != nil {
+		return "", ErrHost
+	}
+	closeErr := probe.Close()
+	if err := os.Remove(probe.Name()); err != nil || closeErr != nil {
+		return "", ErrHost
+	}
 	return fmt.Sprintf(`config_save_on_exit = "false"
 video_driver = "gl"
 auto_overrides_enable = "false"

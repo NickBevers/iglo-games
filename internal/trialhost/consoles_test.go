@@ -212,3 +212,24 @@ func TestAzaharPreparation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUntrustedOptionalCore(t *testing.T) {
+	for _, rom := range []runner.Game{"roms/3ds/A.3ds", "roms/nds/A.nds", "roms/snes/A.sfc", "roms/nes/A.nes", "roms/fds/A.fds"} {
+		s, ids := versionFixture(t, rom)
+		s.ctx, s.active, s.cores, s.used = t.Context(), nil, t.TempDir(), map[string]bool{}
+		s.provision = func(context.Context, runner.Game, bool) (generation, error) {
+			return generation{}, runner.ErrHost
+		}
+		path := s.cores + "/" + rom.CoreFile()
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0666); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Prepare(t.Context(), "one", "req", ids[0], false)
+		if s.Wait() != nil || err != runner.ErrCore || len(s.used) != 0 {
+			t.Error(rom, err)
+		}
+	}
+}

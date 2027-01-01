@@ -34,8 +34,12 @@ type factory struct {
 }
 
 func trusted(path string, private bool, directory bool) bool {
+	return trustedBy(path, private, directory, 0)
+}
+
+func trustedBy(path string, private, directory bool, uid uint32) bool {
 	st, err := os.Lstat(path)
-	if err != nil || st.Sys().(*syscall.Stat_t).Uid != 0 || st.Mode().Perm()&0022 != 0 || private && st.Mode().Perm()&0077 != 0 {
+	if err != nil || st.Sys().(*syscall.Stat_t).Uid != uid || st.Mode().Perm()&0022 != 0 || private && st.Mode().Perm()&0077 != 0 {
 		return false
 	}
 	if directory {
@@ -124,7 +128,7 @@ func validProfile(path string, uid uint32) bool {
 	return err == nil && st.IsDir() && st.Sys().(*syscall.Stat_t).Uid == uid && st.Mode().Perm()&0022 == 0
 }
 
-func (f factory) stage(run string, fds bool) (trial.Run, error) {
+func (f factory) stage(run string, game runner.Game) (trial.Run, error) {
 	r := f.seed
 	r.Runtime = append([]trial.Bind(nil), r.Runtime...)
 	seed := r.RunDir
@@ -136,7 +140,11 @@ func (f factory) stage(run string, fds bool) (trial.Run, error) {
 	if f.direct && os.Mkdir(run+"/runtime", 0700) != nil {
 		return fail()
 	}
-	for _, name := range []string{"iglo-games-gba", "startup-app.sh", "run-gba", "retroarch.cfg", "cores/mgba_libretro.so", "cores/gambatte_libretro.so", "cores/mupen64plus_next_libretro.so", "cores/dolphin.sh"} {
+	files := []string{"iglo-games-gba", "startup-app.sh", "run-gba", "retroarch.cfg", "cores/mgba_libretro.so", "cores/gambatte_libretro.so", "cores/mupen64plus_next_libretro.so", "cores/dolphin.sh"}
+	if core := game.OptionalCore(); core != "" {
+		files = append(files, "cores/"+core)
+	}
+	for _, name := range files {
 		if name == "cores/dolphin.sh" && f.direct {
 			continue
 		}
@@ -144,16 +152,10 @@ func (f factory) stage(run string, fds bool) (trial.Run, error) {
 			return fail()
 		}
 	}
-	// Older seeds can omit SNES, NES, 3DS and DS cores. A launch that needs
-	// a missing core returns core_missing. Every installed core must be trusted.
-	optional := []string{runner.AzaharCore, runner.Snes9xCore, runner.FCEUmmCore}
 	if f.direct {
-		optional = append(optional, "melondsds_libretro.so", "retroarch")
-	}
-	for _, name := range optional {
-		core := "/cores/" + name
-		if _, err := os.Lstat(seed + core); !os.IsNotExist(err) &&
-			(!trusted(seed+core, false, false) || os.Link(seed+core, run+core) != nil) {
+		const path = "/cores/retroarch"
+		if _, err := os.Lstat(seed + path); !os.IsNotExist(err) &&
+			(!trusted(seed+path, false, false) || os.Link(seed+path, run+path) != nil) {
 			return fail()
 		}
 	}
@@ -171,7 +173,7 @@ func (f factory) stage(run string, fds bool) (trial.Run, error) {
 			if err != nil {
 				return fail()
 			}
-			if fds {
+			if game.IsFDS() {
 				out, err = mountFDS(out, &r)
 				if err != nil {
 					return fail()
@@ -220,7 +222,7 @@ func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool)
 	}
 	var nonce [16]byte
 	rand.Read(nonce[:])
-	r, err := f.stage(filepath.Dir(f.seed.RunDir)+"/"+hex.EncodeToString(nonce[:]), game.IsFDS())
+	r, err := f.stage(filepath.Dir(f.seed.RunDir)+"/"+hex.EncodeToString(nonce[:]), game)
 	if err != nil {
 		return nil, nil, err
 	}

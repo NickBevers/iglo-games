@@ -310,3 +310,28 @@ input_player1_btn_b = "8"
 		t.Fatal(string(data))
 	}
 }
+
+func TestAzaharReadOnlySave(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write through directory permissions")
+	}
+	c := libraryFixture(t)
+	const rom Game = "roms/3ds/Fog Flower.3ds"
+	addGame(t, c, rom)
+	check(t, os.WriteFile(c.Cores+"/"+AzaharCore, nil, 0600))
+	check(t, os.WriteFile(c.RetroArch, []byte("#!/bin/sh\ntouch \"$HOME/started\"\n"), 0700))
+	_, err := c.azaharConfig(rom, "options")
+	check(t, err)
+	dirs, err := filepath.Glob(c.Profile + "/saves/3ds/*/Azahar")
+	check(t, err)
+	if len(dirs) != 1 {
+		t.Fatal(dirs)
+	}
+	check(t, os.Chmod(dirs[0], 0500))
+	if err := c.RunGame(t.Context(), rom); err != ErrHost {
+		t.Error(err)
+	}
+	if _, err := os.Stat(c.Profile + "/started"); !os.IsNotExist(err) {
+		t.Fatal("started emulator")
+	}
+}

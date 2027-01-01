@@ -21,7 +21,7 @@ func versionFixture(t *testing.T, rom runner.Game) (*Supervisor, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Supervisor{device: "one", profile: t.TempDir(), profileUID: uint32(os.Getuid()), historyDir: replayDir(t), active: &attempt{}, selectGame: func(string) (runner.Game, error) { return rom, nil }}, []string{id}
+	return &Supervisor{device: "one", profile: t.TempDir(), profileUID: uint32(os.Getuid()), coreUID: uint32(os.Getuid()), historyDir: replayDir(t), active: &attempt{}, selectGame: func(string) (runner.Game, error) { return rom, nil }}, []string{id}
 }
 
 func writeBattery(t *testing.T, name string) {
