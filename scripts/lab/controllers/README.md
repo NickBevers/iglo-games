@@ -39,6 +39,7 @@ in General. Do not apply these focus settings to a desktop session.
 For Nintendo 3DS, copy `Azahar.rmp` to `config/remaps/Azahar/`.
 Checked on 2027-01-01 against Azahar 2127.1.1 `citra_libretro.cpp`
 and RetroArch 1.22.2. Azahar reads RetroPad buttons directly. The
-Wolf pad needs the same A and B swap as SNES. Remove conflicting
-game or folder remaps. The runner selects pointer input on the right
+Wolf pad already gives A and B by letter. The remap swaps X and Y so
+that they follow the letters too. Remove conflicting game or folder
+remaps. The runner selects pointer input on the right
 stick. R3 touches and L3 swaps screens. The core also binds L3 to Home.

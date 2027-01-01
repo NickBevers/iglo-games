@@ -304,8 +304,8 @@ fi
 func TestAzaharRemap(t *testing.T) {
 	data, err := os.ReadFile("../../scripts/lab/controllers/Azahar.rmp")
 	check(t, err)
-	if string(data) != `input_player1_btn_a = "0"
-input_player1_btn_b = "8"
+	if string(data) != `input_player1_btn_x = "1"
+input_player1_btn_y = "9"
 ` {
 		t.Fatal(string(data))
 	}
