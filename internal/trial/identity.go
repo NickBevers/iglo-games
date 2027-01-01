@@ -30,6 +30,11 @@ type Run struct {
 	Runtime []Bind
 }
 
+// FDSBind exposes only the system directory beside the ROM mount.
+func (r Run) FDSBind() Bind {
+	return Bind{Source: r.Library + "/bios/fds", Destination: "/library/bios/fds"}
+}
+
 type Bind struct {
 	Source, Destination string
 	Writable            bool

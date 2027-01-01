@@ -254,3 +254,26 @@ func TestLease(t *testing.T) {
 		})
 	}
 }
+
+func TestFDSInspection(t *testing.T) {
+	r := testRun(t)
+	r.Prepared = time.Now().Add(-time.Second)
+	r.Expires = r.Prepared.Add(30 * time.Second)
+	r.ContainerID = strings.Repeat("d", 64)
+	bind := r.FDSBind()
+	r.Runtime = []Bind{bind}
+	c := expectedDocker(r)
+	if r.matches(c) {
+		t.Fatal("missing BIOS bind")
+	}
+	m := c.Mounts[0]
+	m.Source, m.Destination, m.RW = bind.Source, bind.Destination, new(bool)
+	c.Mounts = append(c.Mounts, m)
+	if !r.matches(c) {
+		t.Fatal("read only BIOS bind")
+	}
+	*m.RW = true
+	if r.matches(c) {
+		t.Fatal("writable BIOS bind")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-games/internal/runner"
+	"github.com/NickBevers/iglo-games/internal/savefile"
 	"github.com/NickBevers/iglo-games/internal/trial"
 )
 
@@ -66,7 +67,13 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	if err != nil {
 		return "", err
 	}
+	if save != "" && game.IsFDS() {
+		return "", savefile.ErrMissing
+	}
 	if err := game.CheckOptionalCore(s.cores); err != nil {
+		return "", err
+	}
+	if err := game.CheckBIOS(s.library); err != nil {
 		return "", err
 	}
 	if autoSave && game.CoreFile() == "" {

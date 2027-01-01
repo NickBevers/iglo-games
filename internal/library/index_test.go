@@ -90,7 +90,7 @@ func TestUnknownConsole(t *testing.T) {
 	if strings.Count(buf.String(), "\n") != 1 || !strings.HasSuffix(buf.String(), "Count 2, first \"alpha\"\n") {
 		t.Fatal(idx, err, buf.String())
 	}
-	for _, system := range []string{"snes", "nes"} {
+	for _, system := range []string{"snes", "nes", "fds"} {
 		if idx, err := parseIndex([]byte(strings.Replace(sample, `"gba"`, `"`+system+`"`, 1))); err != nil || len(idx[system].Files) != 1 {
 			t.Fatal(system, err)
 		}

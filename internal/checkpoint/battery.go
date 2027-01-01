@@ -10,7 +10,7 @@ import (
 	"github.com/NickBevers/iglo-games/internal/fileflags"
 )
 
-func batteryTime(dir *os.Root, name string, uid uint32, n64, nes bool) (time.Time, error) {
+func batteryTime(dir *os.Root, name string, uid uint32, n64, nes bool, disk *DiskImage) (time.Time, error) {
 	var zero time.Time
 	// Atomic replacement can change the inode between Lstat and Open.
 	for range 4 {
@@ -25,7 +25,12 @@ func batteryTime(dir *os.Root, name string, uid uint32, n64, nes bool) (time.Tim
 		if info.ModTime().After(time.Now().Add(24*time.Hour)) || !owned(info, uid, false) || info.Sys().(*syscall.Stat_t).Nlink > 1 {
 			return zero, ErrInvalid
 		}
-		changed, err := progress(f, info.Size(), n64, nes)
+		var changed bool
+		if disk != nil {
+			changed, err = disk.Changed(f, info.Size())
+		} else {
+			changed, err = progress(f, info.Size(), n64, nes)
+		}
 		if err != nil || !changed {
 			return zero, err
 		}
@@ -79,3 +84,64 @@ var emptyIndex = func() (page [256]byte) {
 	}
 	return
 }()
+
+// DiskImage identifies the original file in the stable read only library.
+type DiskImage struct{ Library, ROM string }
+
+// FCEUmm dac51b8e48af src/fds.c SubLoad and drivers/libretro/libretro.c
+// retro_get_memory_data, checked 2027-01-01. SAVE_RAM is the unmodified
+// side data without the optional header. Short sides have zero padding.
+// ReadAt leaves the battery offset intact for the checkpoint backup.
+func (d DiskImage) Changed(save io.ReaderAt, size int64) (bool, error) {
+	const side = 65500
+	if size < side || size > 8*side || size%side != 0 {
+		return false, ErrInvalid
+	}
+	root, err := os.OpenRoot(d.Library)
+	if err != nil {
+		return false, ErrInvalid
+	}
+	defer root.Close()
+	info, err := root.Lstat(d.ROM)
+	if err != nil || !info.Mode().IsRegular() {
+		return false, ErrInvalid
+	}
+	rom, err := root.Open(d.ROM)
+	if err != nil {
+		return false, ErrInvalid
+	}
+	defer rom.Close()
+	var header [16]byte
+	if _, err := io.ReadFull(rom, header[:]); err != nil {
+		return false, ErrInvalid
+	}
+	var offset, sides int64
+	switch {
+	case string(header[:4]) == "FDS\x1a":
+		offset, sides = 16, int64(header[4])
+	case string(header[1:15]) == "*NINTENDO-HVC*":
+		sides = info.Size() / side
+	default:
+		return false, ErrInvalid
+	}
+	if size != min(8, max(1, sides))*side {
+		return false, ErrInvalid
+	}
+	var original, current [16384]byte
+	for pos := int64(0); pos < size; {
+		n := min(int64(len(original)), size-pos)
+		available := max(0, min(n, info.Size()-offset-pos))
+		if _, err := rom.ReadAt(original[:available], offset+pos); err != nil {
+			return false, ErrInvalid
+		}
+		clear(original[available:n])
+		if _, err := save.ReadAt(current[:n], pos); err != nil {
+			return false, ErrInvalid
+		}
+		if !bytes.Equal(original[:n], current[:n]) {
+			return true, nil
+		}
+		pos += n
+	}
+	return false, nil
+}

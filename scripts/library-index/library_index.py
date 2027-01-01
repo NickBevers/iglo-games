@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
-SYSTEMS = ('gb', 'gbc', 'gba', 'nds', 'n64', 'gc', 'snes', 'nes')
+SYSTEMS = ('gb', 'gbc', 'gba', 'nds', 'n64', 'gc', 'snes', 'nes', 'fds')
 LONG = {'gb': 'Game_Boy', 'gbc': 'Game_Boy_Color', 'gba': 'Game_Boy_Advance', 'nds': 'Nintendo_DS',
         '3ds': 'Nintendo_3DS', 'nes': 'Nintendo_Entertainment_System', 'fds': 'Family_Computer_Disk_System',
         'snes': 'Super_Nintendo_Entertainment_System', 'n64': 'Nintendo_64', 'gc': 'GameCube'}
@@ -22,7 +22,7 @@ REGIONS = {'usa': 'us', 'world': 'world', 'europe': 'eu', 'australia': 'en', 'un
 OTHER = {'asia', 'taiwan', 'china', 'hong kong', 'korea', 'germany', 'france', 'spain', 'italy', 'netherlands', 'sweden',
          'russia', 'brazil', 'portugal', 'peru', 'unknown', 'scandinavia', 'denmark', 'norway', 'finland', 'greece',
          'poland', 'mexico', 'argentina', 'latin america', 'belgium', 'austria', 'switzerland', 'israel', 'turkey'}
-EARLY = re.compile(r'^(Possible )?(Beta|Proto(type)?|Demo|Sample|Kiosk|Tech Demo|Auto Demo|Taikenban Sample ROM|Debug|Program|'
+EARLY = re.compile(r'^(Possible )?(Developer Card|National Tax Agency Demo|Beta|Proto(type)?|Demo|Sample|Kiosk|Tech Demo|Auto Demo|Taikenban Sample ROM|Debug|Program|'
                    r'Test Program|Wi-Fi Kiosk|Save Data|Promo|Earlier|Spaceworld)\b', re.I)
 UNOFFICIAL = re.compile(r'^(Pirate|Aftermarket|Homebrew|Hack|GBA (Winter)?Jam|Extract|Multicart Rip)\b', re.I)
 RERELEASE = re.compile(r'Virtual Console|Switch|Collection|Classic Mini|Evercade|Limited Run|Retro-Bit|Museum|Steam|NP$|'
@@ -73,6 +73,7 @@ def parse(name):
         else:
             f['re'] |= bool(RERELEASE.search(t))
             f['extra_tags'].append(t)
+    f['early'] |= ' Dev Disk Lot ' in f['title']  # disks of a studio, each with its own number
     r = f['regions']
     if f['langs'] is not None:
         f['english'] = any(x.startswith('En') for x in f['langs'])
@@ -348,7 +349,8 @@ def group(folder, s, names):
         good = [f for f in fs if not (f['early'] or f['unofficial'] or f['bios'] or f['bad'])]
         g = dict(files=fs, title=first['title'], names=list(dict.fromkeys(f['title'] for f in fs)))
         g['extra'] = not good
-        g['japan'] = bool(good) and all(f['japanese'] for f in good)
+        # This console only came out in Japan, so there that says nothing.
+        g['japan'] = s != 'fds' and bool(good) and all(f['japanese'] for f in good)
         votes = C.Counter(by_stem[f['stem']] for f in (good or fs) if f['stem'] in by_stem)
         g['genre'] = votes.most_common(1)[0][0] if votes else next(
             (by_key[key(n)] for n in g['names'] if key(n) in by_key), '')

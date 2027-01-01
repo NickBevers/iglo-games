@@ -29,15 +29,18 @@ func ownedDir(dir *os.Root, uid uint32) bool {
 type Times struct{ Save, Latest, Manual, Auto time.Time }
 
 // Times reads without taking the writer lock.
-func (s *Store) Times(game, battery string, uid uint32, n64 bool) (Times, error) {
+func (s *Store) Times(game, battery string, uid uint32, n64 bool, disk *DiskImage) (Times, error) {
 	var result Times
 	batteryDir := path.Dir(battery)
+	if (batteryDir == "saves/fds/FCEUmm") != (disk != nil) {
+		return result, ErrInvalid
+	}
 	if !validGame(game) || !fs.ValidPath(battery) || batteryDir == "." {
 		return result, ErrInvalid
 	}
 	d, err := walkDirectory(s.root, batteryDir, false, &uid)
 	if err == nil {
-		result.Save, err = batteryTime(d, path.Base(battery), uid, n64, path.Base(batteryDir) == "FCEUmm")
+		result.Save, err = batteryTime(d, path.Base(battery), uid, n64, path.Base(batteryDir) == "FCEUmm" && disk == nil, disk)
 		d.Close()
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

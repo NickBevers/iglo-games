@@ -68,7 +68,7 @@ func (g Game) emulator() emulator {
 		return mupen
 	case "snes.sfc":
 		return Snes9xCore
-	case "nes.nes":
+	case "nes.nes", "fds.fds":
 		return FCEUmmCore
 	case "gc.rvz":
 		return dolphin

@@ -106,7 +106,7 @@ func ScanWithIndex(root *os.Root, indexPath string) (*Catalog, error) {
 			case "gamelist.xml", "media", "images", "videos", "manuals":
 				continue
 			}
-			if (s.ID == "nds" || s.ID == "snes" || s.ID == "nes") && (!e.Type().IsRegular() || !runner.Game(dir+"/"+name).Supported()) {
+			if (s.ID == "nds" || s.ID == "snes" || s.ID == "nes" || s.ID == "fds") && (!e.Type().IsRegular() || !runner.Game(dir+"/"+name).Supported()) {
 				continue
 			}
 			stem := name

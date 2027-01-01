@@ -64,7 +64,7 @@ func launchError(w http.ResponseWriter, code string) {
 		fail(w, 404, code)
 	case "event_applied", "gift_slots_full", "pc_full", "key_items_full", "gift_waiting", "save_first", "save_changed", "session_busy", "core_mismatch", "checkpoint_limit":
 		fail(w, 409, code)
-	case "save_unsupported", "events_unavailable", "unsupported_console", "core_missing", "checkpoints_unavailable":
+	case "save_unsupported", "events_unavailable", "unsupported_console", "core_missing", "fds_bios_missing_or_invalid", "checkpoints_unavailable":
 		fail(w, 422, code)
 	default:
 		fail(w, 503, "host_offline")

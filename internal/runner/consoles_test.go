@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +114,120 @@ done
 				wantBytes(t, backups[0], "local")
 			})
 		}
+	}
+}
+
+func TestFDSLaunch(t *testing.T) {
+	c := libraryFixture(t)
+	const rom Game = "roms/fds/Quartz Moon.FDS"
+	addGame(t, c, rom)
+	if rom.SavePath("") != "saves/fds/FCEUmm/Quartz Moon.srm" || rom.SavePath("event") != "" || Game("roms/nes/Reed.fds").Supported() || Game("roms/fds/Reed.nes").Supported() {
+		t.Fatal("console isolation")
+	}
+	if err := c.RunGame(t.Context(), rom); err != ErrCore {
+		t.Fatal(err)
+	}
+	check(t, os.WriteFile(c.Cores+"/"+FCEUmmCore, []byte("core"), 0600))
+	dir := c.Library + "/bios/fds"
+	check(t, os.MkdirAll(dir, 0700))
+	for _, size := range []int{-1, 8191, 8192, 8193} {
+		if size >= 0 {
+			check(t, os.WriteFile(dir+"/disksys.rom", make([]byte, size), 0600))
+		}
+		if err := c.RunGame(t.Context(), rom); err != ErrBIOS {
+			t.Fatal(size, err)
+		}
+	}
+	if got := c.retroArchOverrides("roms/nes/Quartz Moon.nes"); got != gameBoyConfig {
+		t.Fatal(got)
+	}
+	if got := c.retroArchOverrides(rom); got != gameBoyConfig+"systemfiles_in_content_dir = \"false\"\nsystem_directory = \""+dir+"\"\n" {
+		t.Fatal(got)
+	}
+	c.Save = "event"
+	if err := c.RunGame(t.Context(), rom); err != ErrHost {
+		t.Fatal(err)
+	}
+}
+
+func TestFDSBackups(t *testing.T) {
+	c := libraryFixture(t)
+	const rom Game = "roms/fds/Quartz Moon.fds"
+	addGame(t, c, rom)
+	disk := make([]byte, 65500)
+	copy(disk[1:], "*NINTENDO-HVC*")
+	check(t, os.WriteFile(c.Library+"/"+string(rom), disk, 0600))
+	core := c.Cores + "/" + FCEUmmCore
+	check(t, os.WriteFile(core, []byte("core"), 0600))
+	s, err := c.newSession(rom, core)
+	check(t, err)
+	defer s.close()
+	if s.tree != "saves/fds/FCEUmm" {
+		t.Fatal(s.tree)
+	}
+	check(t, os.MkdirAll(c.Profile+"/"+s.tree, 0700))
+	dir := c.Profile + "/checkpoints/" + s.game
+	check(t, os.MkdirAll(dir, 0700))
+	for i, want := range []int{0, 1, 1, 1} {
+		if i == 1 || i == 3 {
+			disk[len(disk)-1] ^= 1
+		}
+		check(t, os.WriteFile(c.Profile+"/"+rom.SavePath(""), disk, 0600))
+		check(t, s.backups(t.Context()))
+		matches, err := filepath.Glob(dir + "/backups/*.srm")
+		check(t, err)
+		if len(matches) != want {
+			t.Fatal(i, matches)
+		}
+		if i == 1 {
+			wantBytes(t, matches[0], string(disk))
+		}
+	}
+}
+
+func TestFDSRemap(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../../scripts/" + name)
+		check(t, err)
+		return string(b)
+	}
+	// RetroArch 1.22.2 configuration.c:6146, input_driver.c:6316, checked 2027-01-01.
+	// Remapping replaces the physical input. No output may target L2 or R2.
+	ids := strings.Fields("b y select start up down left right a x l r l2 r2 l3 r3")
+	mapping := map[string]int{}
+	for i, key := range ids {
+		mapping[key] = i
+	}
+	for _, line := range strings.Split(read("lab/controllers/fds.rmp"), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(strings.TrimPrefix(line, "input_player1_btn_"), " = ")
+		if _, known := mapping[key]; !known || !ok {
+			t.Fatal(line)
+		}
+		id, err := strconv.Atoi(strings.Trim(value, "\""))
+		check(t, err)
+		mapping[key] = id
+	}
+	for key, want := range map[string]int{"a": 8, "y": 0, "x": -1, "l": -1, "r": -1, "l2": 10, "r2": 11} {
+		if mapping[key] != want {
+			t.Fatal(key, mapping)
+		}
+	}
+	for _, id := range mapping {
+		if id == 12 || id == 13 {
+			t.Fatal(mapping)
+		}
+	}
+	pad := read("direct/Wolf-virtual-pad.cfg")
+	cfg := read("direct/retroarch.cfg")
+	for _, line := range []string{`input_a_btn = "0"`, `input_y_btn = "2"`, `input_l2_axis = "+2"`, `input_r2_axis = "+5"`} {
+		if !strings.Contains(pad, line) {
+			t.Fatal(line)
+		}
+	}
+	if !strings.Contains(cfg, `input_enable_hotkey_btn = "6"`) || !strings.Contains(cfg, `input_exit_emulator_btn = "7"`) || strings.Contains(cfg, "_axis =") {
+		t.Fatal(cfg)
 	}
 }
