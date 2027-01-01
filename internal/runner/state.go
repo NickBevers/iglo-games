@@ -58,6 +58,9 @@ func (s *Session) candidates(ctx context.Context, name string) (map[string]os.Fi
 // command.c command_iglo_checkpoint_save uses the actual slot path.
 // tasks/task_save.c save_state_cb publishes by rename, even for equal bytes.
 func (s *Session) publish(parent context.Context) error {
+	if !s.HasCheckpoints() {
+		return ErrNoSession
+	}
 	// A caller can cancel after sending. Finish observing its publication
 	// before accepting another save.
 	ctx, cancel := context.WithTimeout(s.life, s.timing.publish)
@@ -119,6 +122,9 @@ func (s *Session) publish(parent context.Context) error {
 }
 
 func (s *Session) load(ctx context.Context, id string, boot bool) error {
+	if !s.HasCheckpoints() {
+		return ErrNoSession
+	}
 	_, err := s.store.Get(s.game, id, s.core)
 	if err != nil {
 		return err

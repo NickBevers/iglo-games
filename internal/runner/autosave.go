@@ -15,11 +15,13 @@ import (
 	"github.com/NickBevers/iglo-games/internal/checkpoint"
 )
 
-const checkpointOverrides = `stdin_cmd_enable = "true"
-network_cmd_enable = "false"
-config_save_on_exit = "false"
+const checkpointOverrides = pauseOverrides + `config_save_on_exit = "false"
 savestate_auto_save = "false"
 savestate_auto_load = "false"
+`
+
+const pauseOverrides = `stdin_cmd_enable = "true"
+network_cmd_enable = "false"
 pause_nonactive = "false"
 input_pause_toggle = "nul"
 input_pause_toggle_btn = "nul"
@@ -168,12 +170,12 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 		s.serve()
 		finished <- nil
 	}()
-	if c.OnSession != nil {
+	if s.HasCheckpoints() && c.OnSession != nil {
 		c.OnSession(s)
 	}
 	bootErr := <-finished
 	err = <-exited
-	if s.loaded {
+	if s.HasCheckpoints() && s.loaded {
 		s.removeReserved()
 	}
 	if bootErr != nil {
@@ -185,15 +187,19 @@ func (s *Session) run(ctx context.Context, cmd *exec.Cmd, c Config, stop context
 // Only this loop and the boot sequence may send commands. A second save
 // during content_save_iglo_checkpoint in tasks/task_save.c is dropped.
 func (s *Session) serve() {
-	ticks := time.NewTicker(s.timing.interval)
-	defer ticks.Stop()
+	var ticks <-chan time.Time
+	if s.HasCheckpoints() {
+		ticker := time.NewTicker(s.timing.interval)
+		defer ticker.Stop()
+		ticks = ticker.C
+	}
 	for s.life.Err() == nil {
 		select {
 		case <-s.life.Done():
 			return
 		case job := <-s.jobs:
 			job()
-		case <-ticks.C:
+		case <-ticks:
 			if err := s.tick(); err != nil && s.life.Err() == nil {
 				s.logOnce(err)
 			}
@@ -216,6 +222,9 @@ func (s *Session) logOnce(err error) {
 }
 
 func (s *Session) tick() error {
+	if !s.HasCheckpoints() {
+		return ErrNoSession
+	}
 	ctx, cancel := context.WithTimeout(s.life, 8*time.Second)
 	defer cancel()
 	status, err := s.status(ctx)

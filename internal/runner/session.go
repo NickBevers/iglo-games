@@ -47,13 +47,23 @@ func operate[T any](s *Session, parent context.Context, timeout time.Duration, f
 	return zero, ctx.Err()
 }
 
+func (s *Session) HasCheckpoints() bool {
+	return s != nil && s.store != nil
+}
+
 func (s *Session) Save(ctx context.Context, name string) (checkpoint.Entry, error) {
+	if !s.HasCheckpoints() {
+		return checkpoint.Entry{}, ErrNoSession
+	}
 	return operate(s, ctx, 10*time.Second, func(ctx context.Context) (checkpoint.Entry, error) {
 		return s.save(ctx, checkpoint.Manual, name)
 	})
 }
 
 func (s *Session) Load(ctx context.Context, id string) error {
+	if !s.HasCheckpoints() {
+		return ErrNoSession
+	}
 	_, err := operate(s, ctx, 15*time.Second, func(ctx context.Context) (bool, error) {
 		return false, s.load(ctx, id, false)
 	})
@@ -162,6 +172,9 @@ func (s *Session) waitStatus(ctx context.Context, want string) error {
 }
 
 func (s *Session) List(ctx context.Context) ([]checkpoint.Entry, error) {
+	if !s.HasCheckpoints() {
+		return nil, ErrNoSession
+	}
 	return operate(s, ctx, 10*time.Second, func(context.Context) ([]checkpoint.Entry, error) { return s.store.List(s.game) })
 }
 
@@ -219,6 +232,9 @@ func (s *Session) setPaused(ctx context.Context, pause, resume bool) (bool, erro
 }
 
 func (s *Session) boot(id string) error {
+	if !s.HasCheckpoints() {
+		return ErrNoSession
+	}
 	ready, cancel := context.WithTimeout(s.life, s.timing.ready)
 	defer cancel()
 	if err := s.waitStatus(ready, playing); err != nil {

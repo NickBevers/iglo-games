@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +21,14 @@ import (
 )
 
 type fake struct {
-	entries  []checkpoint.Entry
-	name, id string
-	paused   bool
-	err      error
+	noCheckpoints bool
+	entries       []checkpoint.Entry
+	name, id      string
+	paused        bool
+	err           error
 }
 
+func (f *fake) HasCheckpoints() bool                              { return !f.noCheckpoints }
 func (f *fake) Resume(context.Context) error                      { f.paused = false; return nil }
 func (f *fake) SetPaused(_ context.Context, b bool) (bool, error) { f.paused = b; return b, nil }
 func (f *fake) Save(_ context.Context, s string) (checkpoint.Entry, error) {
@@ -134,8 +137,35 @@ func TestList(t *testing.T) {
 		}
 	}
 }
+func TestMenuWithoutCheckpoints(t *testing.T) {
+	m := menu{session: &fake{noCheckpoints: true}}
+	if got := m.choices(); !slices.Equal(got, []string{"Resume", "Quit game"}) {
+		t.Fatal(got)
+	}
+	m.press(gamepad.Up)
+	if m.focus != 0 || !m.press(gamepad.Choose) || !m.play {
+		t.Fatal("resume")
+	}
+	m.play = false
+	m.press(gamepad.Down, gamepad.Down)
+	if m.focus != 1 {
+		t.Fatal(m.focus)
+	}
+	for _, cancel := range []gamepad.Action{gamepad.Back, gamepad.Choose} {
+		if m.press(gamepad.Choose) || m.view != quit || m.focus != 0 {
+			t.Fatal("quit confirmation")
+		}
+		if m.press(cancel) || m.view != home || m.focus != 1 || m.quitting {
+			t.Fatal("cancel quit")
+		}
+	}
+	if !m.press(gamepad.Choose, gamepad.Down, gamepad.Choose) || !m.quitting {
+		t.Fatal("quit")
+	}
+}
+
 func TestQuit(t *testing.T) {
-	m := menu{focus: 3}
+	m := menu{session: &fake{}, focus: 3}
 	if m.press(gamepad.Choose, gamepad.Choose) || m.view != home || m.quitting {
 		t.Fatal("unsafe quit")
 	}
@@ -147,7 +177,8 @@ func TestQuit(t *testing.T) {
 func screens() map[string]menu {
 	entries := history(12)
 	return map[string]menu{
-		"home":  {},
+		"home":  {session: &fake{}},
+		"3ds":   {session: &fake{noCheckpoints: true}},
 		"save":  {view: keyboard, focus: submit, defaultName: "18:24"},
 		"long":  {view: keyboard, name: strings.Repeat("W", 40), notice: "Use up to 40 characters."},
 		"list":  {view: list, entries: entries, focus: 2},
@@ -225,7 +256,7 @@ func TestUnavailableDisplay(t *testing.T) {
 }
 
 func BenchmarkSelection1080(b *testing.B) {
-	var m menu
+	m := menu{session: &fake{}}
 	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
 	m.draw(img)
 	for b.Loop() {

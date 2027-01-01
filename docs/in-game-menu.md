@@ -1,6 +1,6 @@
 # Game menu
 
-The runner shows the menu in RetroArch sessions with checkpoints enabled. GameCube and sessions without checkpoints run as before.
+The runner shows the menu in RetroArch sessions with checkpoints enabled. On Nintendo 3DS, patched RetroArch offers only Resume and Quit game. Other sessions without checkpoints have no menu.
 
 Hold Select for at least 100 ms. Keep holding it and hold the right shoulder button for 150 ms. Release both buttons. Move with the direction pad or left stick. Hold a direction to repeat it. The bottom face button chooses. The right face button goes back.
 
