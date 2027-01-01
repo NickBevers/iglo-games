@@ -141,3 +141,29 @@ func TestFDSMount(t *testing.T) {
 		t.Fatal("writable BIOS")
 	}
 }
+
+// A setting that cannot take the BIOS refuses one game. It must not get as far
+// as a session, because a failure there stops every console.
+func TestFDSMountIsCheckedFirst(t *testing.T) {
+	seed := t.TempDir()
+	if canMountFDS(seed, "/data/games") {
+		t.Fatal("no settings")
+	}
+	if err := os.MkdirAll(seed+"/state/cfg", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for cfg, want := range map[string]bool{
+		`mounts = ['/data/games/roms:/library/roms:ro']`:        true,
+		`mounts = ["/data/games/roms:/library/roms:ro"]`:        true,
+		`mounts = ["/data/games/roms:/library/roms:ro,rslave"]`: false,
+		`mounts = ["/data/games/roms:/library/roms"]`:           false,
+		`mounts = ["/other/roms:/library/roms:ro"]`:             false,
+	} {
+		if err := os.WriteFile(seed+"/state/cfg/config.toml", []byte(cfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := canMountFDS(seed, "/data/games"); got != want {
+			t.Error(cfg, got)
+		}
+	}
+}

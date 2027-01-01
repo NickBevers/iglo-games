@@ -5,6 +5,7 @@ package trialhost
 import (
 	"context"
 	"log"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -75,6 +76,9 @@ func (s *Supervisor) Prepare(ctx context.Context, device, requestID, gameID stri
 	}
 	if err := game.CheckBIOS(s.library); err != nil {
 		return "", err
+	}
+	if game.IsFDS() && !canMountFDS(filepath.Dir(s.cores), s.library) {
+		return "", runner.ErrBIOS
 	}
 	if autoSave && game.CoreFile() == "" {
 		return "", trial.ErrUnavailable

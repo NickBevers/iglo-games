@@ -29,13 +29,14 @@ func (g Game) CheckBIOS(library string) error {
 		return ErrBIOS
 	}
 	defer root.Close()
+	// The supervisor is root and the runner is not, so others must read it.
 	for _, dir := range []string{"bios", "bios/fds"} {
-		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm()&5 != 5 {
 			return ErrBIOS
 		}
 	}
 	const file = "bios/fds/disksys.rom"
-	if info, err := root.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() != 8192 {
+	if info, err := root.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&4 == 0 || info.Size() != 8192 {
 		return ErrBIOS
 	}
 	data, err := root.ReadFile(file)

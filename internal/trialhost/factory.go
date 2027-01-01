@@ -248,6 +248,17 @@ func (f factory) provision(ctx context.Context, game runner.Game, autoSave bool)
 	return l, func(ctx context.Context) error { return w.Supervise(ctx, l) }, nil
 }
 
+// canMountFDS looks before a session is reserved. A failure after that stops
+// the supervisor for every console.
+func canMountFDS(seed, library string) bool {
+	data, err := os.ReadFile(seed + "/state/cfg/config.toml")
+	if err != nil {
+		return false
+	}
+	_, err = mountFDS(string(data), &trial.Run{Library: library})
+	return err == nil
+}
+
 // Wolf facb8e0, lab/wolf-app.toml, checked 2027-01-01. The ROM bind
 // excludes bios. Keep the extra read only bind in the exact inspection list.
 func mountFDS(config string, r *trial.Run) (string, error) {
